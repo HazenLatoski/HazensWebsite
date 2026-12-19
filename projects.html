@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Try out software tools and projects built by Hazen.">
+  <title>Hazen | Projects</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="index.html" aria-label="Hazen home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Hazen</span>
+      </a>
+
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav id="site-nav" class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="index.html">Home</a>
+        <a class="nav-link" href="about.html">About</a>
+        <a class="nav-link active" href="projects.html" aria-current="page">Projects</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="eyebrow">Projects</p>
+        <h1>Tools &amp; projects</h1>
+        <p class="lead">A collection of software I've built. Some are practical tools, some are experiments. If you're friends or family, feel free to try them out and let me know what you think.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-heading row">
+          <div>
+            <h2>Try something out</h2>
+            <p class="section-lead">Each project card includes a short description and a link to try it or view the code.</p>
+          </div>
+          <div class="filter-note" aria-label="Project count">
+            <span class="pill">More coming soon</span>
+          </div>
+        </div>
+
+        <div class="project-grid">
+          <!-- PROJECT CARD TEMPLATE
+               Copy this block to add a new project.
+
+          <article class="project-card">
+            <div class="project-card-top">
+              <div class="project-icon" aria-hidden="true">&#128736;</div>
+              <span class="status-badge status-live">Live</span>
+            </div>
+            <h3>Project Name</h3>
+            <p class="project-desc">A short description of what this tool does and who it's for.</p>
+            <ul class="tag-list compact" aria-label="Technologies">
+              <li class="tag">HTML</li>
+              <li class="tag">JavaScript</li>
+            </ul>
+            <div class="project-actions">
+              <a class="button button-primary button-small" href="https://your-link-here.com" target="_blank" rel="noopener noreferrer">Try it</a>
+              <a class="button button-secondary button-small" href="https://github.com/your-username/your-repo" target="_blank" rel="noopener noreferrer">View code</a>
+            </div>
+          </article>
+          -->
+
+          <article class="project-card">
+            <div class="project-card-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polygon points="16 8 14 14 8 16 10 10 16 8"></polygon>
+                </svg>
+              </div>
+              <span class="status-badge status-planned">Coming soon</span>
+            </div>
+            <h3>Your First Tool</h3>
+            <p class="project-desc">This is a placeholder for your first project. Add a short description explaining what it does, why you built it, and how friends and family can try it.</p>
+            <ul class="tag-list compact" aria-label="Technologies">
+              <li class="tag">Tool</li>
+              <li class="tag">Web</li>
+            </ul>
+            <div class="project-actions">
+              <span class="button button-secondary button-small is-disabled" aria-disabled="true">Link coming soon</span>
+            </div>
+          </article>
+
+          <article class="project-card">
+            <div class="project-card-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+                </svg>
+              </div>
+              <span class="status-badge status-idea">Idea</span>
+            </div>
+            <h3>Another Project</h3>
+            <p class="project-desc">Use cards like this to showcase anything you're building — a calculator, a game, an automation script, or a helpful utility.</p>
+            <ul class="tag-list compact" aria-label="Technologies">
+              <li class="tag">Experiment</li>
+            </ul>
+            <div class="project-actions">
+              <span class="button button-secondary button-small is-disabled" aria-disabled="true">In the works</span>
+            </div>
+          </article>
+
+          <article class="project-card project-card-muted">
+            <div class="project-card-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </div>
+              <span class="status-badge status-planned">Slot open</span>
+            </div>
+            <h3>More to come</h3>
+            <p class="project-desc">As I build new tools, they'll show up here. Check back later for something new to try.</p>
+            <ul class="tag-list compact" aria-label="Technologies">
+              <li class="tag">TBD</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft">
+      <div class="container callout">
+        <div>
+          <p class="eyebrow">Feedback</p>
+          <h2>Found a bug or have an idea?</h2>
+          <p class="section-lead">If you try one of my tools and something breaks (or you have a suggestion), I'd love to hear about it. It helps me make things better.</p>
+        </div>
+        <div class="callout-action">
+          <a class="button button-primary" href="about.html">Contact me</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark small" aria-hidden="true">H</span> Hazen</p>
+      <p class="footer-text">Built to share my work with friends and family.</p>
+      <p class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="about.html">About</a>
+        <a href="projects.html">Projects</a>
+      </p>
+      <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

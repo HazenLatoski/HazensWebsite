@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Hazen's personal website — resume, projects, and software tools to try out.">
+  <title>Hazen | Home</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="index.html" aria-label="Hazen home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Hazen</span>
+      </a>
+
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav id="site-nav" class="site-nav" aria-label="Primary">
+        <a class="nav-link active" href="index.html" aria-current="page">Home</a>
+        <a class="nav-link" href="about.html">About</a>
+        <a class="nav-link" href="projects.html">Projects</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Welcome</p>
+          <h1>Hi, I'm Hazen.</h1>
+          <p class="lead">
+            I build practical software tools and experiments. This site is a place to learn a bit about me,
+            see what I'm working on, and try out projects I've created.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="projects.html">Explore Projects</a>
+            <a class="button button-secondary" href="about.html">About Me</a>
+          </div>
+        </div>
+
+        <div class="hero-card" aria-label="Quick highlights">
+          <p class="card-label">At a glance</p>
+          <ul class="check-list">
+            <li><span class="check" aria-hidden="true">&#10003;</span><span>Personal resume and background</span></li>
+            <li><span class="check" aria-hidden="true">&#10003;</span><span>Software tools you can test</span></li>
+            <li><span class="check" aria-hidden="true">&#10003;</span><span>Projects built for friends and family</span></li>
+          </ul>
+          <p class="hero-note">New tools will show up here as I build them.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">What you'll find here</p>
+          <h2>A simple hub for my work</h2>
+          <p class="section-lead">Whether you're here to learn about my experience or try something I made, you're in the right place.</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+            <h3>About &amp; Resume</h3>
+            <p>A quick overview of my background, skills, and experience. Think of it as a friendly, web-based resume.</p>
+            <a class="text-link" href="about.html">View the about page <span aria-hidden="true">&rarr;</span></a>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6"></polyline>
+                <polyline points="8 6 2 12 8 18"></polyline>
+                <line x1="14" y1="4" x2="10" y2="20"></line>
+              </svg>
+            </div>
+            <h3>Projects &amp; Tools</h3>
+            <p>A collection of software I've built. Some are useful utilities, some are experiments — all are made to be tried.</p>
+            <a class="text-link" href="projects.html">See projects <span aria-hidden="true">&rarr;</span></a>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+            </div>
+            <h3>Made for People I Know</h3>
+            <p>This site is mainly for friends and family who want to follow along and help test things out. Feedback is always welcome.</p>
+            <a class="text-link" href="projects.html">Try a tool <span aria-hidden="true">&rarr;</span></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft">
+      <div class="container callout">
+        <div>
+          <p class="eyebrow">Featured</p>
+          <h2>Projects are on the way</h2>
+          <p class="section-lead">I'm setting up this space to share tools as I build them. Check the Projects page for the latest.</p>
+        </div>
+        <div class="callout-action">
+          <a class="button button-primary" href="projects.html">Go to Projects</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark small" aria-hidden="true">H</span> Hazen</p>
+      <p class="footer-text">Built to share my work with friends and family.</p>
+      <p class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="about.html">About</a>
+        <a href="projects.html">Projects</a>
+      </p>
+      <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
