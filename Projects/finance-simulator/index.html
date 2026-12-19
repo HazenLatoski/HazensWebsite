@@ -26,6 +26,7 @@
         <a class="nav-link" href="../../index.html">Home</a>
         <a class="nav-link" href="../../about.html">About</a>
         <a class="nav-link active" href="../../projects.html" aria-current="page">Projects</a>
+        <a class="nav-link" href="../../blog.html">Blog</a>
       </nav>
     </div>
   </header>
@@ -42,6 +43,31 @@
 
     <section class="section">
       <div class="container">
+        <div class="panel sim-mode-panel">
+          <div class="sim-mode-top">
+            <div>
+              <h2>Run mode</h2>
+              <p class="panel-subtext">Choose a single projection or a Monte Carlo run.</p>
+            </div>
+            <div class="mode-toggle-group" role="radiogroup" aria-label="Simulation mode">
+              <label class="mode-toggle">
+                <input type="radio" name="run-mode" id="mode-single" value="single" checked>
+                <span class="mode-toggle-ui"></span>
+                <span class="mode-toggle-label">Single simulation</span>
+              </label>
+              <label class="mode-toggle">
+                <input type="radio" name="run-mode" id="mode-monte-carlo" value="monte-carlo">
+                <span class="mode-toggle-ui"></span>
+                <span class="mode-toggle-label">Run 10-Run Monte Carlo</span>
+              </label>
+            </div>
+          </div>
+          <div class="mc-defaults-note" id="mc-defaults-note">
+            <p class="mc-defaults-title">Monte Carlo defaults (fixed)</p>
+            <p class="mc-defaults-text">Runs <strong>10 simulations</strong> with randomized market conditions and random emergency expenses. Default ranges: inflation <strong>1%&ndash;6%</strong>, HYSA/savings <strong>2%&ndash;6%</strong>, stock returns <strong>-15% to 18%</strong>. Emergency expense: <strong>$2,500</strong> (today&rsquo;s dollars) with a <strong>10% annual chance</strong>. The net worth chart shows the median and 25th&ndash;75th percentile band across runs; all other results (totals, balances, income vs. expenses) use the <strong>median end-net-worth run</strong>.</p>
+          </div>
+        </div>
+
         <div class="sim-toolbar">
           <div class="sim-toolbar-left">
             <button class="button button-primary" id="run-sim-btn" type="button">Run Simulation</button>
@@ -102,18 +128,87 @@
                   </div>
                 </label>
               </div>
-              <p class="field-hint">Rates are annual averages. The simulation compounds daily and reports values in real (inflation-adjusted) 2026 dollars.</p>
+              <p class="field-hint">Base rates used for the single-run simulation and as the starting point for Monte Carlo variation. Values are annual averages; the simulation compounds daily and reports real (inflation-adjusted) 2026 dollars.</p>
             </div>
 
             <div class="panel">
               <div class="panel-header-row">
                 <div>
                   <h2>People</h2>
-                  <p class="panel-subtext">People, income sources, and accounts. The default example is preloaded.</p>
+                  <p class="panel-subtext">Select a person to edit their income sources and accounts below.</p>
                 </div>
                 <button class="button button-secondary button-small" id="add-person-btn" type="button">+ Add person</button>
               </div>
-              <div id="people-list" class="people-list"></div>
+              <div class="table-wrap">
+                <table class="data-table sim-matrix" id="people-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Age</th>
+                      <th>Retirement date</th>
+                      <th>Filing status</th>
+                      <th>Spouse</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="people-tbody">
+                  </tbody>
+                </table>
+              </div>
+              <p class="field-hint" id="people-empty-hint" style="display:none;">No people yet. Add a person to get started.</p>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <div>
+                  <h2>Income sources</h2>
+                  <p class="panel-subtext" id="income-panel-subtext">Select a person above to view and edit their income sources.</p>
+                </div>
+                <button class="button button-secondary button-small" id="add-income-btn" type="button">+ Add income</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table sim-matrix" id="income-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Annual income ($)</th>
+                      <th>Start date</th>
+                      <th>End date</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="income-tbody">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <div>
+                  <h2>Accounts</h2>
+                  <p class="panel-subtext" id="accounts-panel-subtext">Select a person above to view and edit their accounts.</p>
+                </div>
+                <button class="button button-secondary button-small" id="add-account-btn" type="button">+ Add account</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table sim-matrix" id="accounts-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Type</th>
+                      <th>Balance ($)</th>
+                      <th>Contribution ($)</th>
+                      <th>Every (days)</th>
+                      <th>Match %</th>
+                      <th>Pre-tax</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="accounts-tbody">
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div class="panel">
@@ -125,7 +220,7 @@
                 <button class="button button-secondary button-small" id="add-expense-btn" type="button">+ Add expense</button>
               </div>
               <div class="table-wrap">
-                <table class="data-table" id="expenses-table">
+                <table class="data-table sim-matrix" id="expenses-table">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -148,7 +243,7 @@
           <div class="sim-results-col">
             <div class="panel">
               <h2>Results</h2>
-              <p class="panel-subtext">Run the simulation to see projections. Values are shown in real 2026 dollars.</p>
+              <p class="panel-subtext" id="results-subtext">Run the simulation to see projections. Values are shown in real 2026 dollars.</p>
               <div class="stats-grid">
                 <div class="stat-card">
                   <p class="stat-label">Final total net worth</p>
@@ -172,19 +267,22 @@
 
             <div class="panel">
               <div class="panel-header-row">
-                <h2>Net worth over time</h2>
-                <p class="chart-note">Real 2026 dollars</p>
+                <div>
+                  <h2>Net worth over time</h2>
+                  <p class="chart-note" id="networth-chart-note">Real 2026 dollars</p>
+                </div>
               </div>
               <div class="chart-wrap">
                 <canvas id="networth-chart" height="320" aria-label="Net worth over time chart" role="img"></canvas>
               </div>
               <p class="chart-empty" id="networth-empty">Run the simulation to see the chart.</p>
+              <div class="chart-legend-custom" id="networth-legend"></div>
             </div>
 
             <div class="panel">
               <div class="panel-header-row">
                 <h2>Income vs. expenses</h2>
-                <p class="chart-note">Cumulative, real 2026 dollars</p>
+                <p class="chart-note" id="cashflow-chart-note">Cumulative, real 2026 dollars</p>
               </div>
               <div class="chart-wrap">
                 <canvas id="cashflow-chart" height="300" aria-label="Income versus expenses chart" role="img"></canvas>
@@ -194,7 +292,7 @@
 
             <div class="panel">
               <h2>Final account balances</h2>
-              <p class="panel-subtext">End-of-simulation balances per account (real 2026 dollars).</p>
+              <p class="panel-subtext" id="balances-subtext">End-of-simulation balances per account (real 2026 dollars).</p>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -238,6 +336,7 @@
         <a href="../../index.html">Home</a>
         <a href="../../about.html">About</a>
         <a href="../../projects.html">Projects</a>
+        <a href="../../blog.html">Blog</a>
       </p>
       <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
     </div>

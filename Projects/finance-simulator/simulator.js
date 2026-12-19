@@ -566,7 +566,75 @@
     return daysSinceStart >= 0 && (daysSinceStart % freq === 0);
   }
 
-  function runScenario(config) {
+
+  // ---------- Simulation (single run) ----------
+  function expenseNominalValue(exp, inflationFactor) {
+    const base = toNumber(exp.value, 0);
+    return exp.adjusts_with_inflation ? base * inflationFactor : base;
+  }
+
+  function isExpenseDue(exp, currentDate) {
+    const start = parseDateStr(exp.start_date);
+    const end = parseDateStr(exp.end_date);
+    if (!start || currentDate < start) return false;
+    if (end && currentDate > end) return false;
+    const daysSinceStart = daysBetween(start, currentDate);
+    const freq = Math.max(1, Math.round(toNumber(exp.frequency_days, 30)));
+    return daysSinceStart >= 0 && (daysSinceStart % freq === 0);
+  }
+
+  function percentile(values, q) {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a,b) => a-b);
+    if (sorted.length === 1) return sorted[0];
+    const pos = (clamp(q,0,100) / 100) * (sorted.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    const t = pos - lo;
+    return sorted[lo] * (1 - t) + sorted[hi] * t;
+  }
+
+  function pickRepresentativeRunIndex(runMetrics, q) {
+    if (!runMetrics.length) return 0;
+    const sorted = [...runMetrics].sort((a,b) => a.endTotalReal - b.endTotalReal);
+    const n = sorted.length;
+    const pos = Math.round((clamp(q,0,100) / 100) * (n - 1));
+    return sorted[pos].runIndex;
+  }
+
+  const DEFAULT_MC_SETTINGS = Object.freeze({
+    runs: 10,
+    inflation_min: 0.01,
+    inflation_max: 0.06,
+    hysa_min: 0.02,
+    hysa_max: 0.06,
+    stock_min: -0.15,
+    stock_max: 0.18,
+    emergency_amount: 2500,
+    emergency_annual_probability: 0.10,
+  });
+
+  function makeRng(seed) {
+    // Simple seeded RNG (mulberry32) for reproducible-ish variation within a run set.
+    let t = (seed >>> 0) || 1;
+    return function() {
+      t += 0x6D2B79F5;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randNormal(rng) {
+    // Box-Muller
+    let u = 0, v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+
+  function runScenario(config, options) {
+    const opts = options || {};
     const cfg = normalizeConfig(config);
     const startDate = parseDateStr(cfg.scenario.start_date);
     const endDate = parseDateStr(cfg.scenario.end_date);
@@ -579,6 +647,62 @@
     const people = cfg.people.map(p => new Person(p));
     const household = new Household(cfg.scenario.name || "Household", people);
     const expenses = cfg.expenses.map(normalizeExpense);
+
+    // Market variation (Monte Carlo)
+    const mv = opts.marketVariation || null;
+    const varyMarket = !!(mv && mv.enabled);
+    const rng = opts.rng || Math.random;
+    function rand() { return (typeof rng === "function") ? rng() : Math.random(); }
+    function gauss(sd) { return randNormal(rand) * sd; }
+
+    const marketState = { inflation: toNumber(market.inflation_rate, 0), hysa: toNumber(market.hysa_rate, 0), stock: toNumber(market.stock_market_rate, 0) };
+    const momentum = { inflation: 0, hysa: 0, stock: 0 };
+    if (varyMarket) {
+      function startRate(key, minK, maxK, base) {
+        let lo = toNumber(mv[minK], base), hi = toNumber(mv[maxK], base);
+        if (hi < lo) { const t = lo; lo = hi; hi = t; }
+        const mid = (lo + hi) / 2;
+        let r = base;
+        if (r < lo || r > hi) r = mid;
+        return clamp(r, lo, hi);
+      }
+      marketState.inflation = startRate("inflation","inflation_min","inflation_max", marketState.inflation);
+      marketState.hysa = startRate("hysa","hysa_min","hysa_max", marketState.hysa);
+      marketState.stock = startRate("stock","stock_min","stock_max", marketState.stock);
+      momentum.inflation = gauss(0.0004);
+      momentum.hysa = gauss(0.0003);
+      momentum.stock = gauss(0.004);
+    }
+
+    function perturbMarketMonthly() {
+      const specs = [
+        ["inflation","inflation_min","inflation_max", 0.0012, 0.00035, 0.82, 0.04, 0.006, marketState.inflation],
+        ["hysa","hysa_min","hysa_max", 0.0008, 0.00020, 0.88, 0.03, 0.004, marketState.hysa],
+        ["stock","stock_min","stock_max", 0.018, 0.0045, 0.70, 0.02, 0.08, marketState.stock],
+      ];
+      for (const [key, minK, maxK, shockSd, momSd, momDecay, pullStrength, maxJump] of specs) {
+        const base = key === "stock" ? toNumber(market.stock_market_rate,0) : toNumber(market[key+"_rate"] ?? market[key], 0);
+        let lo = toNumber(mv[minK], base), hi = toNumber(mv[maxK], base);
+        if (hi < lo) { const t = lo; lo = hi; hi = t; }
+        const anchor = (lo + hi) / 2;
+        const cur = marketState[key];
+        let mom = (momDecay * (momentum[key] || 0)) + gauss(momSd);
+        const pull = (anchor - cur) * pullStrength;
+        const shock = gauss(shockSd);
+        let nxt = cur + pull + mom + shock;
+        nxt = clamp(nxt, cur - maxJump, cur + maxJump);
+        if (nxt < lo) { nxt = lo + (lo - nxt) * 0.35; mom = Math.abs(mom) * 0.4; }
+        else if (nxt > hi) { nxt = hi - (nxt - hi) * 0.35; mom = -Math.abs(mom) * 0.4; }
+        nxt = clamp(nxt, lo, hi);
+        momentum[key] = mom;
+        marketState[key] = nxt;
+      }
+    }
+
+    const emergency = opts.emergencyExpense || { annual_probability: 0, amount: 0 };
+    const emergencyAnnualProb = clamp(toNumber(emergency.annual_probability, 0), 0, 1);
+    const emergencyAmount = Math.max(0, toNumber(emergency.amount, 0));
+    const emergencyDailyProb = (emergencyAnnualProb > 0) ? (1 - Math.pow(1 - emergencyAnnualProb, 1 / 365.25)) : 0;
 
     // Tax groups (MFJ pairs share a return)
     const peopleByName = new Map(people.map(p => [p.name, p]));
@@ -628,19 +752,26 @@
       historyTotal.push(household.getTotalNetWorth() / deflator);
     }
 
-    // Record initial point
     recordHistory(currentDate);
 
     const maxDays = 40000; // safety guard
     let dayCount = 0;
+    let lastMonthKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}`;
 
     while (currentDate <= endDate) {
       if (++dayCount > maxDays) { warn("Simulation stopped: exceeded maximum day count."); break; }
       const daysSinceSimStart = daysBetween(startDate, currentDate);
       const inflationFactor = inflationIndex;
-      const inflationRate = toNumber(market.inflation_rate, 0);
-      const hysaRate = toNumber(market.hysa_rate, 0);
-      const stockRate = toNumber(market.stock_market_rate, 0);
+
+      const monthKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}`;
+      if (varyMarket && monthKey !== lastMonthKey) {
+        perturbMarketMonthly();
+        lastMonthKey = monthKey;
+      }
+
+      const inflationRate = marketState.inflation;
+      const hysaRate = marketState.hysa;
+      const stockRate = marketState.stock;
 
       const dailyHysaMultiplier = Math.pow(1 + hysaRate, 1 / 365.25);
       const dailyStockMultiplier = Math.pow(1 + stockRate, 1 / 365.25);
@@ -667,10 +798,9 @@
       }
 
       const isPayday = (daysSinceSimStart % 14 === 0);
-      const paydayPlan = new Map(); // person -> plan
+      const paydayPlan = new Map();
 
       if (isPayday) {
-        // Withhold pre-tax account contributions from gross
         for (const person of people) {
           const gross = person.getTotalActiveBiweeklyGross(currentDate, inflationFactor);
           if (gross <= 0) continue;
@@ -695,7 +825,6 @@
           paydayPlan.set(person, { gross, accountDeductions: deductions, remaining, expenseDeduction: 0 });
         }
 
-        // Split queued pre-tax expenses across available payroll capacity
         let totalCapacity = 0;
         for (const plan of paydayPlan.values()) totalCapacity += plan.remaining;
         const expenseWithheld = Math.min(pendingPreTaxExpenses, totalCapacity);
@@ -707,7 +836,6 @@
         pendingPreTaxExpenses -= expenseWithheld;
       }
 
-      // Compute withholding per tax return (joint combines taxable wages)
       const withholdingByPerson = new Map();
       for (const group of taxGroups) {
         const members = group.filter(p => paydayPlan.has(p));
@@ -809,7 +937,16 @@
         }
       }
 
-      // 4. Record history monthly (1st of month) + start/end to keep chart light
+      // 3b. Random emergency expense (post-tax cash need)
+      if (emergencyDailyProb > 0 && rand() < emergencyDailyProb) {
+        const emergencyNominal = emergencyAmount * inflationFactor;
+        const res = household.processExpense(emergencyNominal);
+        const deflatorNow = realDeflatorIndex > 0 ? realDeflatorIndex : 1;
+        totalExpensesReal += res.paid / deflatorNow;
+        for (const w of res.warnings) warn(`${fmtDateInput(currentDate)} (Emergency Expense): ${w}`);
+      }
+
+      // 4. Record history monthly (1st of month) + end to keep chart light
       const nextDate = addDays(currentDate, 1);
       const isMonthBoundary = (nextDate.getDate() === 1);
       const isEnd = isSameDay(currentDate, endDate);
@@ -825,7 +962,6 @@
 
     // Ensure final point exists
     if (!historyDates.length || historyDates[historyDates.length - 1] !== fmtDateInput(endDate)) {
-      // use last known realDeflatorIndex state (already advanced past end); recompute deflator at end
       const daysFromBaseToEnd = daysBetween(new Date(2026,0,1), endDate);
       const deflatorEnd = Math.pow(1 + baseInflation, daysFromBaseToEnd / 365.25);
       historyDates.push(fmtDateInput(endDate));
@@ -838,10 +974,10 @@
     }
 
     // Final balances
+    const deflatorEnd = Math.pow(1 + baseInflation, daysBetween(new Date(2026,0,1), endDate) / 365.25);
     const finalBalances = [];
     for (const p of people) {
       for (const a of p.accounts) {
-        const deflatorEnd = Math.pow(1 + baseInflation, daysBetween(new Date(2026,0,1), endDate) / 365.25);
         finalBalances.push({
           person: p.name,
           account: a.name,
@@ -852,7 +988,6 @@
       }
     }
 
-    const deflatorEnd = Math.pow(1 + baseInflation, daysBetween(new Date(2026,0,1), endDate) / 365.25);
     return {
       config: cfg,
       historyDates,
@@ -865,6 +1000,82 @@
       finalLiquidReal: household.getTotalLiquidNetWorth() / deflatorEnd,
       finalBalances,
       warnings,
+    };
+  }
+
+  // ---------- Monte Carlo ----------
+  function runMonteCarlo(config, settings) {
+    const s = Object.assign({}, DEFAULT_MC_SETTINGS, settings || {});
+    const runs = Math.max(1, Math.round(s.runs));
+    const base = normalizeConfig(config);
+
+    const results = [];
+    for (let i = 0; i < runs; i++) {
+      const rng = makeRng((Date.now() ^ (i * 2654435761)) >>> 0);
+      const res = runScenario(base, {
+        rng,
+        marketVariation: {
+          enabled: true,
+          inflation_min: s.inflation_min, inflation_max: s.inflation_max,
+          hysa_min: s.hysa_min, hysa_max: s.hysa_max,
+          stock_min: s.stock_min, stock_max: s.stock_max,
+        },
+        emergencyExpense: {
+          amount: s.emergency_amount,
+          annual_probability: s.emergency_annual_probability,
+        }
+      });
+      results.push(res);
+    }
+
+    // Use the first run's dates as the reference timeline.
+    const dates = results[0].historyDates;
+    const n = dates.length;
+    // Align series to reference length (they should match given same start/end/sampling).
+    function align(series) {
+      if (series.length === n) return series;
+      if (series.length > n) return series.slice(0, n);
+      const out = series.slice();
+      while (out.length < n) out.push(out.length ? out[out.length - 1] : 0);
+      return out;
+    }
+
+    const totalRuns = results.map(r => align(r.historyTotal));
+    const liquidRuns = results.map(r => align(r.historyLiquid));
+
+    const totalP25 = [], totalP50 = [], totalP75 = [];
+    const liquidP25 = [], liquidP50 = [], liquidP75 = [];
+    for (let t = 0; t < n; t++) {
+      const totals = totalRuns.map(run => run[t]);
+      const liquids = liquidRuns.map(run => run[t]);
+      totalP25.push(percentile(totals, 25));
+      totalP50.push(percentile(totals, 50));
+      totalP75.push(percentile(totals, 75));
+      liquidP25.push(percentile(liquids, 25));
+      liquidP50.push(percentile(liquids, 50));
+      liquidP75.push(percentile(liquids, 75));
+    }
+
+    const runMetrics = results.map((r, i) => ({ runIndex: i, endTotalReal: r.finalTotalReal, endLiquidReal: r.finalLiquidReal }));
+    const medianIdx = pickRepresentativeRunIndex(runMetrics, 50);
+    const p25Idx = pickRepresentativeRunIndex(runMetrics, 25);
+    const p75Idx = pickRepresentativeRunIndex(runMetrics, 75);
+
+    return {
+      settings: s,
+      runsCount: runs,
+      dates,
+      totalP25, totalP50, totalP75,
+      liquidP25, liquidP50, liquidP75,
+      totalRuns, liquidRuns,
+      runMetrics,
+      representative: {
+        median: medianIdx,
+        p25: p25Idx,
+        p75: p75Idx,
+      },
+      medianResult: results[medianIdx],
+      results,
     };
   }
 
@@ -884,15 +1095,21 @@
     const h = cssH - pad.top - pad.bottom;
     if (w <= 20 || h <= 20 || !labels.length) return;
 
-    const allValues = series.flatMap(s => s.data).filter(v => Number.isFinite(v));
+    const allValues = [];
+    for (const s of series) for (const v of s.data) if (Number.isFinite(v)) allValues.push(v);
+    if (opts && opts.bands) {
+      for (const b of opts.bands) {
+        for (const v of b.upper) if (Number.isFinite(v)) allValues.push(v);
+        for (const v of b.lower) if (Number.isFinite(v)) allValues.push(v);
+      }
+    }
     let minY = Math.min(0, ...allValues);
     let maxY = Math.max(1, ...allValues);
     if (minY === maxY) { maxY = minY + 1; }
-    // nice padding
     const range = maxY - minY;
     maxY += range * 0.08;
     minY -= range * 0.04;
-    if (minY > 0) minY = 0;
+    if (minY > 0 && (opts && opts.forceZero !== false)) minY = 0;
 
     function xFor(i) {
       if (labels.length === 1) return pad.left + w / 2;
@@ -933,6 +1150,27 @@
       ctx.fillText(shortDate(labels[idx]), x, pad.top + h + 8);
     }
 
+    // bands
+    if (opts && opts.bands) {
+      for (const b of opts.bands) {
+        if (!b.upper || !b.lower || b.upper.length !== b.lower.length) continue;
+        ctx.beginPath();
+        for (let i = 0; i < b.upper.length; i++) {
+          const x = xFor(i);
+          const y = yFor(b.upper[i]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        for (let i = b.lower.length - 1; i >= 0; i--) {
+          const x = xFor(i);
+          const y = yFor(b.lower[i]);
+          ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = b.color || "rgba(47,111,98,0.12)";
+        ctx.fill();
+      }
+    }
+
     // lines
     for (const s of series) {
       ctx.beginPath();
@@ -946,21 +1184,6 @@
       });
       ctx.stroke();
       ctx.setLineDash([]);
-    }
-
-    // legend
-    let lx = pad.left;
-    const ly = 6;
-    ctx.font = "12px Segoe UI, Arial, sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    for (const s of series) {
-      ctx.fillStyle = s.color;
-      ctx.fillRect(lx, ly - 4, 14, 3);
-      ctx.fillStyle = "#33424f";
-      ctx.fillText(s.label, lx + 18, ly);
-      lx += 18 + ctx.measureText(s.label).width + 18;
-      if (lx > cssW - 100) { lx = pad.left; } // simple wrap guard
     }
   }
 
@@ -1037,10 +1260,21 @@
     return d.getFullYear().toString();
   }
 
+  function renderLegend(container, items) {
+    container.innerHTML = items.map(it => `
+      <span class="legend-item">
+        <span class="legend-swatch ${it.dash ? "is-dash" : ""} ${it.band ? "is-band" : ""}" style="--swatch:${it.color};"></span>
+        <span>${escapeHtml(it.label)}</span>
+      </span>`).join("");
+  }
+
   // ---------- UI / App ----------
   let state = {
     config: normalizeConfig(DEFAULT_CONFIG),
-    lastResult: null,
+    selectedPersonIndex: 0,
+    lastResult: null,       // single-run result
+    lastMonteCarlo: null,   // monte carlo bundle
+    lastMode: "single",     // "single" | "monte-carlo"
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1052,8 +1286,14 @@
     el.className = "sim-status" + (kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : "");
   }
 
+  function getRunMode() {
+    const mc = $("mode-monte-carlo");
+    return (mc && mc.checked) ? "monte-carlo" : "single";
+  }
+
   function loadDefaultConfig() {
     state.config = normalizeConfig(DEFAULT_CONFIG);
+    state.selectedPersonIndex = 0;
     renderAll();
     setStatus('Loaded "The Latoskis" example configuration.', "ok");
   }
@@ -1067,11 +1307,13 @@
     $("hysa-rate").value = (toNumber(c.market.hysa_rate, 0) * 100).toFixed(2).replace(/\.00$/,"");
     $("stock-rate").value = (toNumber(c.market.stock_market_rate, 0) * 100).toFixed(2).replace(/\.00$/,"");
     renderPeople();
+    renderIncome();
+    renderAccounts();
     renderExpenses();
+    syncModeUI();
   }
 
   function readConfigFromForm() {
-    // Start from current state (which has ids/structure) then overlay scalar fields
     const c = deepClone(state.config);
     c.scenario.name = $("scenario-name").value.trim() || "Scenario";
     c.scenario.start_date = $("start-date").value;
@@ -1079,7 +1321,6 @@
     c.market.inflation_rate = toNumber($("inflation-rate").value, 0) / 100;
     c.market.hysa_rate = toNumber($("hysa-rate").value, 0) / 100;
     c.market.stock_market_rate = toNumber($("stock-rate").value, 0) / 100;
-    // People and expenses are kept in sync via input events; normalize on read
     return normalizeConfig(c);
   }
 
@@ -1093,115 +1334,102 @@
     c.market.stock_market_rate = toNumber($("stock-rate").value, 0) / 100;
   }
 
-  // ---------- Render People ----------
-  function renderPeople() {
-    const wrap = $("people-list");
-    const people = state.config.people;
-    if (!people.length) {
-      wrap.innerHTML = '<p class="empty-row" style="padding:12px 0;color:var(--ink-soft);font-style:italic;">No people yet. Add a person to get started.</p>';
-      return;
-    }
-    wrap.innerHTML = people.map((p, pIdx) => personBlockHtml(p, pIdx)).join("");
+  function getSelectedPerson() {
+    const people = state.config.people || [];
+    if (!people.length) return null;
+    if (state.selectedPersonIndex < 0) state.selectedPersonIndex = 0;
+    if (state.selectedPersonIndex >= people.length) state.selectedPersonIndex = people.length - 1;
+    return people[state.selectedPersonIndex] || null;
   }
 
-  function personBlockHtml(p, pIdx) {
-    const incomeRows = (p.income_sources || []).map((inc, iIdx) => `
-      <div class="sub-row income-row">
-        <label class="field">
-          <span class="field-label">Name</span>
-          <input class="field-input" data-action="income-field" data-p="${pIdx}" data-i="${iIdx}" data-field="name" value="${escapeHtml(inc.name)}">
-        </label>
-        <label class="field">
-          <span class="field-label">Annual income ($)</span>
-          <input class="field-input" type="number" min="0" step="100" data-action="income-field" data-p="${pIdx}" data-i="${iIdx}" data-field="annual_income" value="${escapeHtml(inc.annual_income)}">
-        </label>
-        <label class="field">
-          <span class="field-label">Start</span>
-          <input class="field-input" type="date" data-action="income-field" data-p="${pIdx}" data-i="${iIdx}" data-field="start_date" value="${escapeHtml(inc.start_date || "")}">
-        </label>
-        <label class="field">
-          <span class="field-label">End</span>
-          <input class="field-input" type="date" data-action="income-field" data-p="${pIdx}" data-i="${iIdx}" data-field="end_date" value="${escapeHtml(inc.end_date || "")}">
-        </label>
-        <div class="row-remove">
-          <button type="button" class="mini-btn danger" data-action="remove-income" data-p="${pIdx}" data-i="${iIdx}">Remove</button>
-        </div>
-      </div>`).join("");
+  // ---------- Render People (matrix) ----------
+  function renderPeople() {
+    const tbody = $("people-tbody");
+    const people = state.config.people || [];
+    const emptyHint = $("people-empty-hint");
+    if (!people.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-row">No people yet. Add a person to get started.</td></tr>';
+      if (emptyHint) emptyHint.style.display = "block";
+      return;
+    }
+    if (emptyHint) emptyHint.style.display = "none";
 
-    const accountRows = (p.accounts || []).map((a, aIdx) => `
-      <div class="sub-row account-row">
-        <label class="field">
-          <span class="field-label">Name</span>
-          <input class="field-input" data-action="account-field" data-p="${pIdx}" data-a="${aIdx}" data-field="name" value="${escapeHtml(a.name)}">
-        </label>
-        <label class="field">
-          <span class="field-label">Type</span>
-          <select class="field-input" data-action="account-field" data-p="${pIdx}" data-a="${aIdx}" data-field="account_type">
+    tbody.innerHTML = people.map((p, pIdx) => {
+      const selected = pIdx === state.selectedPersonIndex;
+      return `
+      <tr class="selectable-row ${selected ? "is-selected" : ""}" data-action="select-person" data-p="${pIdx}">
+        <td><input class="table-input" data-action="person-field" data-p="${pIdx}" data-field="name" value="${escapeHtml(p.name)}" placeholder="Name"></td>
+        <td><input class="table-input num" type="number" min="0" step="1" data-action="person-field" data-p="${pIdx}" data-field="age" value="${escapeHtml(p.age)}"></td>
+        <td><input class="table-input" type="date" data-action="person-field" data-p="${pIdx}" data-field="retirement_date" value="${escapeHtml(p.retirement_date || "")}"></td>
+        <td>
+          <select class="table-input" data-action="person-field" data-p="${pIdx}" data-field="filing_status">
+            <option value="single" ${p.filing_status !== "married_filing_jointly" ? "selected" : ""}>Single</option>
+            <option value="married_filing_jointly" ${p.filing_status === "married_filing_jointly" ? "selected" : ""}>Married filing jointly</option>
+          </select>
+        </td>
+        <td><input class="table-input" data-action="person-field" data-p="${pIdx}" data-field="spouse_name" value="${escapeHtml(p.spouse_name || "")}" placeholder="Spouse name" ${p.filing_status === "married_filing_jointly" ? "" : "disabled"}></td>
+        <td class="row-actions">
+          <button type="button" class="mini-btn danger" data-action="remove-person" data-p="${pIdx}">Remove</button>
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderIncome() {
+    const tbody = $("income-tbody");
+    const p = getSelectedPerson();
+    const sub = $("income-panel-subtext");
+    if (!p) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Add a person to edit income sources.</td></tr>';
+      if (sub) sub.textContent = "Select a person above to view and edit their income sources.";
+      return;
+    }
+    if (sub) sub.textContent = `Income sources for ${p.name || "selected person"}.`;
+    const items = p.income_sources || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-row">No income sources for this person.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map((inc, iIdx) => `
+      <tr>
+        <td><input class="table-input" data-action="income-field" data-i="${iIdx}" data-field="name" value="${escapeHtml(inc.name)}"></td>
+        <td><input class="table-input num" type="number" min="0" step="100" data-action="income-field" data-i="${iIdx}" data-field="annual_income" value="${escapeHtml(inc.annual_income)}"></td>
+        <td><input class="table-input" type="date" data-action="income-field" data-i="${iIdx}" data-field="start_date" value="${escapeHtml(inc.start_date || "")}"></td>
+        <td><input class="table-input" type="date" data-action="income-field" data-i="${iIdx}" data-field="end_date" value="${escapeHtml(inc.end_date || "")}"></td>
+        <td class="row-actions"><button type="button" class="mini-btn danger" data-action="remove-income" data-i="${iIdx}">Remove</button></td>
+      </tr>`).join("");
+  }
+
+  function renderAccounts() {
+    const tbody = $("accounts-tbody");
+    const p = getSelectedPerson();
+    const sub = $("accounts-panel-subtext");
+    if (!p) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">Add a person to edit accounts.</td></tr>';
+      if (sub) sub.textContent = "Select a person above to view and edit their accounts.";
+      return;
+    }
+    if (sub) sub.textContent = `Accounts for ${p.name || "selected person"}.`;
+    const items = p.accounts || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">No accounts for this person.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map((a, aIdx) => `
+      <tr>
+        <td><input class="table-input" data-action="account-field" data-a="${aIdx}" data-field="name" value="${escapeHtml(a.name)}"></td>
+        <td>
+          <select class="table-input" data-action="account-field" data-a="${aIdx}" data-field="account_type">
             ${accountTypeOptions(a.account_type)}
           </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Balance ($)</span>
-          <input class="field-input" type="number" step="100" data-action="account-field" data-p="${pIdx}" data-a="${aIdx}" data-field="balance" value="${escapeHtml(a.balance)}">
-        </label>
-        <label class="field">
-          <span class="field-label">Contribution ($)</span>
-          <input class="field-input" type="number" step="50" min="0" data-action="account-field" data-p="${pIdx}" data-a="${aIdx}" data-field="contribution_amount" value="${escapeHtml(a.contribution_amount)}">
-        </label>
-        <label class="field">
-          <span class="field-label">Every (days)</span>
-          <input class="field-input" type="number" step="1" min="1" data-action="account-field" data-p="${pIdx}" data-a="${aIdx}" data-field="contribution_frequency_days" value="${escapeHtml(a.contribution_frequency_days)}">
-        </label>
-        <div class="row-remove">
-          <button type="button" class="mini-btn danger" data-action="remove-account" data-p="${pIdx}" data-a="${aIdx}">Remove</button>
-        </div>
-      </div>`).join("");
-
-    return `
-      <div class="person-block" data-person="${pIdx}">
-        <div class="person-block-header">
-          <div>
-            <p class="person-block-title">${escapeHtml(p.name || "Person")}</p>
-            <p class="person-block-meta">${(p.income_sources||[]).length} income source(s) &middot; ${(p.accounts||[]).length} account(s)</p>
-          </div>
-          <button type="button" class="mini-btn danger" data-action="remove-person" data-p="${pIdx}">Remove person</button>
-        </div>
-
-        <div class="person-grid">
-          <label class="field">
-            <span class="field-label">Name</span>
-            <input class="field-input" data-action="person-field" data-p="${pIdx}" data-field="name" value="${escapeHtml(p.name)}">
-          </label>
-          <label class="field">
-            <span class="field-label">Age</span>
-            <input class="field-input" type="number" min="0" step="1" data-action="person-field" data-p="${pIdx}" data-field="age" value="${escapeHtml(p.age)}">
-          </label>
-          <label class="field">
-            <span class="field-label">Retirement date</span>
-            <input class="field-input" type="date" data-action="person-field" data-p="${pIdx}" data-field="retirement_date" value="${escapeHtml(p.retirement_date || "")}">
-          </label>
-        </div>
-
-        <div class="person-subsection">
-          <div class="subsection-header">
-            <h3>Income sources</h3>
-            <button type="button" class="mini-btn" data-action="add-income" data-p="${pIdx}">+ Add income</button>
-          </div>
-          <div class="sub-list">
-            ${incomeRows || '<p class="field-hint" style="margin:4px 0;">No income sources.</p>'}
-          </div>
-        </div>
-
-        <div class="person-subsection">
-          <div class="subsection-header">
-            <h3>Accounts</h3>
-            <button type="button" class="mini-btn" data-action="add-account" data-p="${pIdx}">+ Add account</button>
-          </div>
-          <div class="sub-list">
-            ${accountRows || '<p class="field-hint" style="margin:4px 0;">No accounts.</p>'}
-          </div>
-        </div>
-      </div>`;
+        </td>
+        <td><input class="table-input num" type="number" step="100" data-action="account-field" data-a="${aIdx}" data-field="balance" value="${escapeHtml(a.balance)}"></td>
+        <td><input class="table-input num" type="number" step="50" min="0" data-action="account-field" data-a="${aIdx}" data-field="contribution_amount" value="${escapeHtml(a.contribution_amount)}"></td>
+        <td><input class="table-input num" type="number" step="1" min="1" data-action="account-field" data-a="${aIdx}" data-field="contribution_frequency_days" value="${escapeHtml(a.contribution_frequency_days)}"></td>
+        <td><input class="table-input num" type="number" step="0.01" min="0" data-action="account-field" data-a="${aIdx}" data-field="employer_match_pct" value="${escapeHtml(a.employer_match_pct)}" ${a.account_type === "401k" ? "" : "disabled"} title="401(k) employer match (decimal, e.g. 0.5 for 50%)"></td>
+        <td style="text-align:center;"><input class="table-check" type="checkbox" data-action="account-check" data-a="${aIdx}" data-field="is_pre_tax" ${a.is_pre_tax ? "checked" : ""}></td>
+        <td class="row-actions"><button type="button" class="mini-btn danger" data-action="remove-account" data-a="${aIdx}">Remove</button></td>
+      </tr>`).join("");
   }
 
   function accountTypeOptions(selected) {
@@ -1216,7 +1444,6 @@
     return opts.map(([v, label]) => `<option value="${v}" ${selected === v ? "selected" : ""}>${label}</option>`).join("");
   }
 
-  // ---------- Render Expenses ----------
   function renderExpenses() {
     const tbody = $("expenses-tbody");
     const expenses = state.config.expenses;
@@ -1233,7 +1460,7 @@
         <td><input class="table-input" type="date" data-action="expense-field" data-e="${idx}" data-field="end_date" value="${escapeHtml(e.end_date || "")}"></td>
         <td style="text-align:center;"><input class="table-check" type="checkbox" data-action="expense-check" data-e="${idx}" data-field="adjusts_with_inflation" ${e.adjusts_with_inflation ? "checked" : ""}></td>
         <td style="text-align:center;"><input class="table-check" type="checkbox" data-action="expense-check" data-e="${idx}" data-field="is_pre_tax" ${e.is_pre_tax ? "checked" : ""}></td>
-        <td><button type="button" class="mini-btn danger" data-action="remove-expense" data-e="${idx}">Remove</button></td>
+        <td class="row-actions"><button type="button" class="mini-btn danger" data-action="remove-expense" data-e="${idx}">Remove</button></td>
       </tr>`).join("");
   }
 
@@ -1246,6 +1473,7 @@
     });
     $("download-config-btn").addEventListener("click", onDownloadConfig);
     $("load-config-input").addEventListener("change", onLoadConfigFile);
+
     $("add-person-btn").addEventListener("click", () => {
       syncScenarioMarketFromInputs();
       state.config.people.push({
@@ -1257,8 +1485,26 @@
         income_sources: [{ name: "Salary", annual_income: 60000, start_date: state.config.scenario.start_date || "", end_date: "" }],
         accounts: [{ name: "Checking", account_type: "checking", balance: 0, is_liquid: true, contribution_amount: 0, contribution_frequency_days: 14, employer_match_pct: 0, is_pre_tax: false }]
       });
+      state.selectedPersonIndex = state.config.people.length - 1;
       renderPeople();
+      renderIncome();
+      renderAccounts();
     });
+
+    $("add-income-btn").addEventListener("click", () => {
+      const p = getSelectedPerson();
+      if (!p) { setStatus("Add a person first.", "error"); return; }
+      p.income_sources.push({ name: "New income", annual_income: 0, start_date: state.config.scenario.start_date || "", end_date: "" });
+      renderIncome();
+    });
+
+    $("add-account-btn").addEventListener("click", () => {
+      const p = getSelectedPerson();
+      if (!p) { setStatus("Add a person first.", "error"); return; }
+      p.accounts.push({ name: "New account", account_type: "checking", balance: 0, is_liquid: true, contribution_amount: 0, contribution_frequency_days: 14, employer_match_pct: 0, is_pre_tax: false });
+      renderAccounts();
+    });
+
     $("add-expense-btn").addEventListener("click", () => {
       syncScenarioMarketFromInputs();
       state.config.expenses.push({
@@ -1273,94 +1519,137 @@
       renderExpenses();
     });
 
-    // Delegation for dynamic person/account/income controls
-    $("people-list").addEventListener("input", onPeopleInput);
-    $("people-list").addEventListener("change", onPeopleInput);
-    $("people-list").addEventListener("click", onPeopleClick);
+    // Mode toggles
+    $("mode-single").addEventListener("change", syncModeUI);
+    $("mode-monte-carlo").addEventListener("change", syncModeUI);
+
+    // Delegation
+    $("people-tbody").addEventListener("input", onPeopleInput);
+    $("people-tbody").addEventListener("change", onPeopleInput);
+    $("people-tbody").addEventListener("click", onPeopleClick);
+
+    $("income-tbody").addEventListener("input", onIncomeInput);
+    $("income-tbody").addEventListener("change", onIncomeInput);
+    $("income-tbody").addEventListener("click", onIncomeClick);
+
+    $("accounts-tbody").addEventListener("input", onAccountInput);
+    $("accounts-tbody").addEventListener("change", onAccountInput);
+    $("accounts-tbody").addEventListener("click", onAccountClick);
+
     $("expenses-tbody").addEventListener("input", onExpenseInput);
     $("expenses-tbody").addEventListener("change", onExpenseInput);
     $("expenses-tbody").addEventListener("click", onExpenseClick);
 
-    // Keep scenario/market in sync
     ["scenario-name","start-date","end-date","inflation-rate","hysa-rate","stock-rate"].forEach(id => {
       $(id).addEventListener("input", syncScenarioMarketFromInputs);
       $(id).addEventListener("change", syncScenarioMarketFromInputs);
     });
 
     window.addEventListener("resize", () => {
-      if (state.lastResult) renderCharts(state.lastResult);
+      if (state.lastMode === "monte-carlo" && state.lastMonteCarlo) renderMonteCarloCharts(state.lastMonteCarlo);
+      else if (state.lastResult) renderSingleCharts(state.lastResult);
     });
+  }
+
+  function syncModeUI() {
+    const mode = getRunMode();
+    const note = $("mc-defaults-note");
+    if (note) note.style.display = mode === "monte-carlo" ? "block" : "none";
+    const btn = $("run-sim-btn");
+    if (btn) btn.textContent = mode === "monte-carlo" ? "Run 10-Run Monte Carlo" : "Run Simulation";
   }
 
   function onPeopleInput(e) {
     const t = e.target;
-    const action = t.getAttribute("data-action");
-    if (action === "person-field") {
-      const p = state.config.people[Number(t.getAttribute("data-p"))];
-      if (!p) return;
-      const field = t.getAttribute("data-field");
-      p[field] = (field === "age") ? toNumber(t.value, p.age) : t.value;
-      // Update header name live
-      if (field === "name") {
-        const block = t.closest(".person-block");
-        if (block) {
-          const title = block.querySelector(".person-block-title");
-          if (title) title.textContent = p.name || "Person";
-        }
+    if (t.getAttribute("data-action") !== "person-field") return;
+    const p = state.config.people[Number(t.getAttribute("data-p"))];
+    if (!p) return;
+    const field = t.getAttribute("data-field");
+    if (field === "age") p[field] = toNumber(t.value, p.age);
+    else p[field] = t.value;
+
+    if (field === "name" && Number(t.getAttribute("data-p")) === state.selectedPersonIndex) {
+      renderIncome(); renderAccounts(); // refresh subtitles
+    }
+    if (field === "filing_status") {
+      // enable/disable spouse input in this row
+      const row = t.closest("tr");
+      if (row) {
+        const spouseInput = row.querySelector('[data-field="spouse_name"]');
+        if (spouseInput) spouseInput.disabled = p.filing_status !== "married_filing_jointly";
       }
-    } else if (action === "income-field") {
-      const p = state.config.people[Number(t.getAttribute("data-p"))];
-      const inc = p && p.income_sources[Number(t.getAttribute("data-i"))];
-      if (!inc) return;
-      const field = t.getAttribute("data-field");
-      inc[field] = (field === "annual_income") ? toNumber(t.value, 0) : t.value;
-    } else if (action === "account-field") {
-      const p = state.config.people[Number(t.getAttribute("data-p"))];
-      const acc = p && p.accounts[Number(t.getAttribute("data-a"))];
-      if (!acc) return;
-      const field = t.getAttribute("data-field");
-      if (["balance","contribution_amount","contribution_frequency_days","employer_match_pct"].includes(field)) {
-        acc[field] = toNumber(t.value, 0);
-      } else {
-        acc[field] = t.value;
-      }
-      // Auto-adjust pre-tax default when type changes
-      if (field === "account_type") {
-        if (acc.account_type === "401k" || acc.account_type === "hsa") acc.is_pre_tax = true;
-        if (acc.account_type === "checking") { acc.contribution_amount = 0; }
-      }
+      if (p.filing_status !== "married_filing_jointly") p.spouse_name = "";
     }
   }
 
   function onPeopleClick(e) {
-    const btn = e.target.closest("[data-action]");
-    if (!btn) return;
-    const action = btn.getAttribute("data-action");
-    const pIdx = Number(btn.getAttribute("data-p"));
-    if (action === "remove-person") {
-      state.config.people.splice(pIdx, 1);
-      renderPeople();
-    } else if (action === "add-income") {
-      const p = state.config.people[pIdx];
-      if (!p) return;
-      p.income_sources.push({ name: "New income", annual_income: 0, start_date: state.config.scenario.start_date || "", end_date: "" });
-      renderPeople();
-    } else if (action === "remove-income") {
-      const p = state.config.people[pIdx];
-      if (!p) return;
-      p.income_sources.splice(Number(btn.getAttribute("data-i")), 1);
-      renderPeople();
-    } else if (action === "add-account") {
-      const p = state.config.people[pIdx];
-      if (!p) return;
-      p.accounts.push({ name: "New account", account_type: "checking", balance: 0, is_liquid: true, contribution_amount: 0, contribution_frequency_days: 14, employer_match_pct: 0, is_pre_tax: false });
-      renderPeople();
-    } else if (action === "remove-account") {
-      const p = state.config.people[pIdx];
-      if (!p) return;
-      p.accounts.splice(Number(btn.getAttribute("data-a")), 1);
-      renderPeople();
+    const removeBtn = e.target.closest('[data-action="remove-person"]');
+    if (removeBtn) {
+      const idx = Number(removeBtn.getAttribute("data-p"));
+      state.config.people.splice(idx, 1);
+      if (state.selectedPersonIndex >= state.config.people.length) state.selectedPersonIndex = Math.max(0, state.config.people.length - 1);
+      renderPeople(); renderIncome(); renderAccounts();
+      return;
     }
+    const row = e.target.closest('tr[data-action="select-person"]');
+    if (!row) return;
+    // Don't hijack clicks on inputs/buttons inside the row except to select row
+    const idx = Number(row.getAttribute("data-p"));
+    if (!Number.isNaN(idx) && idx !== state.selectedPersonIndex) {
+      state.selectedPersonIndex = idx;
+      renderPeople(); renderIncome(); renderAccounts();
+    }
+  }
+
+  function onIncomeInput(e) {
+    const t = e.target;
+    if (t.getAttribute("data-action") !== "income-field") return;
+    const p = getSelectedPerson();
+    const inc = p && p.income_sources[Number(t.getAttribute("data-i"))];
+    if (!inc) return;
+    const field = t.getAttribute("data-field");
+    inc[field] = (field === "annual_income") ? toNumber(t.value, 0) : t.value;
+  }
+  function onIncomeClick(e) {
+    const btn = e.target.closest('[data-action="remove-income"]');
+    if (!btn) return;
+    const p = getSelectedPerson();
+    if (!p) return;
+    p.income_sources.splice(Number(btn.getAttribute("data-i")), 1);
+    renderIncome();
+  }
+
+  function onAccountInput(e) {
+    const t = e.target;
+    const action = t.getAttribute("data-action");
+    if (action !== "account-field" && action !== "account-check") return;
+    const p = getSelectedPerson();
+    const acc = p && p.accounts[Number(t.getAttribute("data-a"))];
+    if (!acc) return;
+    const field = t.getAttribute("data-field");
+    if (action === "account-check") {
+      acc[field] = !!t.checked;
+      return;
+    }
+    if (["balance","contribution_amount","contribution_frequency_days","employer_match_pct"].includes(field)) {
+      acc[field] = toNumber(t.value, 0);
+    } else {
+      acc[field] = t.value;
+    }
+    if (field === "account_type") {
+      if (acc.account_type === "401k" || acc.account_type === "hsa") acc.is_pre_tax = true;
+      if (acc.account_type !== "401k") acc.employer_match_pct = 0;
+      if (acc.account_type === "checking") acc.contribution_amount = 0;
+      renderAccounts(); // refresh disabled states
+    }
+  }
+  function onAccountClick(e) {
+    const btn = e.target.closest('[data-action="remove-account"]');
+    if (!btn) return;
+    const p = getSelectedPerson();
+    if (!p) return;
+    p.accounts.splice(Number(btn.getAttribute("data-a")), 1);
+    renderAccounts();
   }
 
   function onExpenseInput(e) {
@@ -1371,17 +1660,12 @@
     const exp = state.config.expenses[idx];
     if (!exp) return;
     const field = t.getAttribute("data-field");
-    if (action === "expense-check") {
-      exp[field] = !!t.checked;
-    } else if (field === "value" || field === "frequency_days") {
-      exp[field] = toNumber(t.value, 0);
-    } else {
-      exp[field] = t.value;
-    }
+    if (action === "expense-check") exp[field] = !!t.checked;
+    else if (field === "value" || field === "frequency_days") exp[field] = toNumber(t.value, 0);
+    else exp[field] = t.value;
   }
-
   function onExpenseClick(e) {
-    const btn = e.target.closest("[data-action='remove-expense']");
+    const btn = e.target.closest('[data-action="remove-expense"]');
     if (!btn) return;
     state.config.expenses.splice(Number(btn.getAttribute("data-e")), 1);
     renderExpenses();
@@ -1392,23 +1676,43 @@
     try {
       syncScenarioMarketFromInputs();
       const config = readConfigFromForm();
-      state.config = config; // normalized
-      setStatus("Running simulation...", "");
-      // Allow the status to paint before heavy work
-      setTimeout(() => {
-        try {
-          const t0 = performance.now();
-          const result = runScenario(config);
-          const t1 = performance.now();
-          state.lastResult = result;
-          renderResults(result);
-          const ms = Math.round(t1 - t0);
-          setStatus(`Simulation complete in ${ms} ms. Showing results in real 2026 dollars.`, "ok");
-        } catch (err) {
-          console.error(err);
-          setStatus(err.message || "Simulation failed.", "error");
-        }
-      }, 20);
+      state.config = config;
+      const mode = getRunMode();
+      state.lastMode = mode;
+
+      if (mode === "monte-carlo") {
+        setStatus("Running 10-run Monte Carlo simulation...", "");
+        setTimeout(() => {
+          try {
+            const t0 = performance.now();
+            const mc = runMonteCarlo(config, DEFAULT_MC_SETTINGS);
+            const t1 = performance.now();
+            state.lastMonteCarlo = mc;
+            state.lastResult = mc.medianResult;
+            renderMonteCarloResults(mc);
+            setStatus(`Monte Carlo complete (${mc.runsCount} runs) in ${Math.round(t1-t0)} ms. Charts show all-run distribution; other results show the median end-net-worth run.`, "ok");
+          } catch (err) {
+            console.error(err);
+            setStatus(err.message || "Monte Carlo simulation failed.", "error");
+          }
+        }, 30);
+      } else {
+        setStatus("Running simulation...", "");
+        setTimeout(() => {
+          try {
+            const t0 = performance.now();
+            const result = runScenario(config);
+            const t1 = performance.now();
+            state.lastResult = result;
+            state.lastMonteCarlo = null;
+            renderSingleResults(result);
+            setStatus(`Simulation complete in ${Math.round(t1-t0)} ms. Showing results in real 2026 dollars.`, "ok");
+          } catch (err) {
+            console.error(err);
+            setStatus(err.message || "Simulation failed.", "error");
+          }
+        }, 20);
+      }
     } catch (err) {
       console.error(err);
       setStatus(err.message || "Simulation failed.", "error");
@@ -1417,6 +1721,7 @@
 
   function clearResults() {
     state.lastResult = null;
+    state.lastMonteCarlo = null;
     $("stat-total-nw").textContent = "$?";
     $("stat-liquid-nw").textContent = "$?";
     $("stat-income").textContent = "$?";
@@ -1428,39 +1733,78 @@
     const c = $("cashflow-chart"); c.getContext("2d").clearRect(0,0,c.width,c.height);
     $("networth-empty").classList.remove("is-hidden");
     $("cashflow-empty").classList.remove("is-hidden");
+    $("networth-legend").innerHTML = "";
+    $("results-subtext").textContent = "Run the simulation to see projections. Values are shown in real 2026 dollars.";
+    $("networth-chart-note").textContent = "Real 2026 dollars";
+    $("cashflow-chart-note").textContent = "Cumulative, real 2026 dollars";
+    $("balances-subtext").textContent = "End-of-simulation balances per account (real 2026 dollars).";
   }
 
-  function renderResults(result) {
+  function renderSingleResults(result) {
+    $("results-subtext").textContent = "Single-run projection. Values are shown in real 2026 dollars.";
+    $("networth-chart-note").textContent = "Single run (real 2026 dollars)";
+    $("cashflow-chart-note").textContent = "Single run, cumulative (real 2026 dollars)";
+    $("balances-subtext").textContent = "End-of-simulation balances per account (real 2026 dollars).";
+    renderSummary(result);
+    renderBalances(result.finalBalances);
+    renderWarnings(result.warnings, null);
+    renderSingleCharts(result);
+  }
+
+  function renderMonteCarloResults(mc) {
+    const median = mc.medianResult;
+    $("results-subtext").textContent = `Monte Carlo (${mc.runsCount} runs). Summary values below use the median end-net-worth run (real 2026 dollars).`;
+    $("networth-chart-note").textContent = `Monte Carlo: median line + 25th?75th percentile band (${mc.runsCount} runs)`;
+    $("cashflow-chart-note").textContent = "Median end-net-worth run (cumulative, real 2026 dollars)";
+    $("balances-subtext").textContent = "End-of-simulation balances for the median end-net-worth run (real 2026 dollars).";
+    renderSummary(median);
+    renderBalances(median.finalBalances);
+    renderWarnings(median.warnings, mc);
+    renderMonteCarloCharts(mc);
+  }
+
+  function renderSummary(result) {
     $("stat-total-nw").textContent = fmtMoney(result.finalTotalReal);
     $("stat-liquid-nw").textContent = fmtMoney(result.finalLiquidReal);
     $("stat-income").textContent = fmtMoney(result.totalIncomeReal);
     $("stat-expenses").textContent = fmtMoney(result.totalExpensesReal);
+  }
 
-    // Warnings
+  function renderBalances(finalBalances) {
+    const tbody = $("balances-tbody");
+    if (!finalBalances || !finalBalances.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty-row">No accounts.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = finalBalances.map(b => `
+      <tr>
+        <td>${escapeHtml(b.person)}</td>
+        <td>${escapeHtml(b.account)}</td>
+        <td>${escapeHtml(formatAccountType(b.type))}</td>
+        <td class="num">${fmtMoney(b.balanceReal)}</td>
+      </tr>`).join("");
+  }
+
+  function renderWarnings(warnings, mc) {
     const warnEl = $("sim-warnings");
-    if (result.warnings && result.warnings.length) {
+    const parts = [];
+    if (mc) {
+      const ends = mc.runMetrics.map(m => m.endTotalReal);
+      const min = Math.min(...ends);
+      const max = Math.max(...ends);
+      const med = percentile(ends, 50);
+      parts.push(`<strong>Monte Carlo summary (${mc.runsCount} runs, median end-net-worth run shown):</strong> End total net worth range ${escapeHtml(fmtMoney(min))} to ${escapeHtml(fmtMoney(max))} (median ${escapeHtml(fmtMoney(med))}).`);
+    }
+    if (warnings && warnings.length) {
+      parts.push(`<strong>Notes from selected run:</strong><br>${warnings.map(w => escapeHtml(w)).join("<br>")}`);
+    }
+    if (parts.length) {
       warnEl.className = "sim-warnings has-warnings";
-      warnEl.innerHTML = "<strong>Notes:</strong><br>" + result.warnings.map(w => escapeHtml(w)).join("<br>");
+      warnEl.innerHTML = parts.join("<br><br>");
     } else {
       warnEl.className = "sim-warnings";
       warnEl.innerHTML = "";
     }
-
-    // Balances
-    const tbody = $("balances-tbody");
-    if (!result.finalBalances.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="empty-row">No accounts.</td></tr>';
-    } else {
-      tbody.innerHTML = result.finalBalances.map(b => `
-        <tr>
-          <td>${escapeHtml(b.person)}</td>
-          <td>${escapeHtml(b.account)}</td>
-          <td>${escapeHtml(formatAccountType(b.type))}</td>
-          <td class="num">${fmtMoney(b.balanceReal)}</td>
-        </tr>`).join("");
-    }
-
-    renderCharts(result);
   }
 
   function formatAccountType(t) {
@@ -1468,17 +1812,46 @@
     return map[t] || t;
   }
 
-  function renderCharts(result) {
+  function renderSingleCharts(result) {
     $("networth-empty").classList.toggle("is-hidden", result.historyDates.length > 0);
     $("cashflow-empty").classList.toggle("is-hidden", result.historyDates.length > 0);
     drawLineChart($("networth-chart"), result.historyDates, [
       { label: "Total net worth", color: "#2f6f62", data: result.historyTotal, width: 2.4 },
       { label: "Liquid net worth", color: "#3a7db8", data: result.historyLiquid, width: 2.0, dash: [5,4] },
     ], {});
-
+    renderLegend($("networth-legend"), [
+      { label: "Total net worth", color: "#2f6f62" },
+      { label: "Liquid net worth", color: "#3a7db8", dash: true },
+    ]);
     drawBarChart($("cashflow-chart"), [
       { label: "Income (net)", value: result.totalIncomeReal, color: "#4f8f7f" },
       { label: "Expenses paid", value: result.totalExpensesReal, color: "#d18a6a" },
+    ], {});
+  }
+
+  function renderMonteCarloCharts(mc) {
+    $("networth-empty").classList.toggle("is-hidden", mc.dates.length > 0);
+    $("cashflow-empty").classList.toggle("is-hidden", mc.dates.length > 0);
+    drawLineChart($("networth-chart"), mc.dates, [
+      { label: "Total net worth (median)", color: "#2f6f62", data: mc.totalP50, width: 2.6 },
+      { label: "Liquid net worth (median)", color: "#3a7db8", data: mc.liquidP50, width: 2.0, dash: [5,4] },
+    ], {
+      bands: [
+        { lower: mc.totalP25, upper: mc.totalP75, color: "rgba(47, 111, 98, 0.16)" },
+        { lower: mc.liquidP25, upper: mc.liquidP75, color: "rgba(58, 125, 184, 0.12)" },
+      ]
+    });
+    renderLegend($("networth-legend"), [
+      { label: "Total net worth (median)", color: "#2f6f62" },
+      { label: "Total 25th?75th percentile band", color: "rgba(47, 111, 98, 0.28)", band: true },
+      { label: "Liquid net worth (median)", color: "#3a7db8", dash: true },
+      { label: "Liquid 25th?75th percentile band", color: "rgba(58, 125, 184, 0.24)", band: true },
+    ]);
+    // Other chart uses median run
+    const median = mc.medianResult;
+    drawBarChart($("cashflow-chart"), [
+      { label: "Income (net)", value: median.totalIncomeReal, color: "#4f8f7f" },
+      { label: "Expenses paid", value: median.totalExpensesReal, color: "#d18a6a" },
     ], {});
   }
 
@@ -1516,6 +1889,7 @@
       try {
         const raw = JSON.parse(String(reader.result));
         state.config = normalizeConfig(raw);
+        state.selectedPersonIndex = 0;
         renderAll();
         clearResults();
         setStatus(`Loaded config "${state.config.scenario.name}".`, "ok");
@@ -1533,7 +1907,9 @@
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
     loadDefaultConfig();
-    // Auto-run the default example so the page is immediately useful
+    // Auto-run the default example as a single simulation so the page is immediately useful
+    $("mode-single").checked = true;
+    syncModeUI();
     onRun();
   });
 

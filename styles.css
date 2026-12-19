@@ -1156,3 +1156,239 @@ a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ========== Blog ========== */
+.blog-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.blog-sidebar {
+  position: sticky;
+  top: 92px; /* below sticky header */
+}
+
+.blog-sidebar-inner {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+
+.blog-sidebar-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-bottom: 14px;
+}
+
+.blog-date-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.blog-date-link {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.blog-date-link:hover {
+  background: #f3f7f6;
+  border-color: #e0ebe8;
+}
+
+.blog-date-link-date {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--primary);
+  line-height: 1.3;
+}
+
+.blog-date-link-title {
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.blog-sidebar-note {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.blog-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+
+.post {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+  box-shadow: var(--shadow);
+  scroll-margin-top: 92px;
+}
+
+.post-photos {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.post-photos.photos-1 {
+  grid-template-columns: 1fr;
+}
+
+.post-photos.photos-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.post-photos.photos-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.post-photo {
+  margin: 0;
+  min-width: 0;
+}
+
+.post-photo img {
+  width: 100%;
+  height: 280px;
+  object-fit: cover;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid var(--border-light);
+  background: #eef2f5;
+}
+
+.post-photos.photos-1 .post-photo img {
+  height: 360px;
+}
+
+.post-photo-placeholder {
+  width: 100%;
+  min-height: 220px;
+  border-radius: 10px;
+  border: 1px dashed #c8d7d3;
+  background: #f5f9f8;
+  color: #6f8a84;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.post-caption {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.post-header {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.post-meta {
+  margin-bottom: 8px;
+}
+
+.post-meta time {
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.post-title {
+  font-family: var(--font-heading);
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+  line-height: 1.22;
+  color: #18232f;
+  margin: 0;
+}
+
+.post-body {
+  font-size: 1rem;
+  line-height: 1.8;
+  color: var(--ink-muted);
+}
+
+.post-body p {
+  margin: 0 0 14px 0;
+}
+
+.post-body p:last-child {
+  margin-bottom: 0;
+}
+
+.post-body a {
+  color: var(--primary);
+}
+
+@media (max-width: 980px) {
+  .blog-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .blog-sidebar {
+    position: static;
+  }
+
+  .blog-date-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 720px) {
+  .post-photos.photos-2,
+  .post-photos.photos-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .post-photo img,
+  .post-photos.photos-1 .post-photo img {
+    height: 240px;
+  }
+}
+
+@media (max-width: 420px) {
+  .post {
+    padding: 22px;
+  }
+
+  .post-photo img,
+  .post-photos.photos-1 .post-photo img {
+    height: 200px;
+  }
+}
