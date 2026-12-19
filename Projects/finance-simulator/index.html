@@ -58,7 +58,7 @@
               <label class="mode-toggle">
                 <input type="radio" name="run-mode" id="mode-monte-carlo" value="monte-carlo">
                 <span class="mode-toggle-ui"></span>
-                <span class="mode-toggle-label">Run 10-Run Monte Carlo</span>
+                <span class="mode-toggle-label">10-Run Monte Carlo</span>
               </label>
             </div>
           </div>
@@ -202,6 +202,7 @@
                       <th>Every (days)</th>
                       <th>Match %</th>
                       <th>Pre-tax</th>
+                      <th>Liquid</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -314,6 +315,59 @@
       </div>
     </section>
 
+
+    <section class="section">
+      <div class="container">
+        <div class="panel assumptions-panel">
+          <p class="eyebrow">Model notes</p>
+          <h2>Assumptions</h2>
+          <p class="section-lead">This web simulator is a simplified planning model (not financial advice). The assumptions below summarize how the calculator behaves; see the full <a class="text-link" href="../Finance Simulator/algorithm_description_document_user_guide.txt" target="_blank" rel="noopener noreferrer">algorithm description &amp; user guide</a> for the original desktop-model documentation.</p>
+
+          <div class="assumptions-grid">
+            <div class="assumption-item">
+              <h3>Time &amp; pay schedule</h3>
+              <p>Simulation runs day-by-day from start to end date. Paychecks are processed on a 14-day biweekly cycle anchored to the simulation start date. Ages increase daily.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Inflation &amp; "real" dollars</h3>
+              <p>All displayed projections are in inflation-adjusted (real 2026) dollars. Inflation compounds daily from the annual rate you enter. Salaries, contribution amounts, and inflation-adjusted expenses scale with the inflation index over time.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Returns &amp; compounding</h3>
+              <p>HYSA/savings balances grow at the HYSA rate; 401(k), Roth IRA, brokerage, and HSA balances grow at the stock rate. Returns compound daily (annual rate converted to a daily multiplier). No market volatility in single-run mode.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Income &amp; retirement</h3>
+              <p>Each person can have multiple income sources with start/end dates. Income stops after a person&rsquo;s retirement date. Annual salary is converted to biweekly gross pay (annual / 26).</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Taxes (simplified)</h3>
+              <p>Payroll tax uses biweekly withholding (annualized from current paycheck) plus a Dec. 31 year-end reconciliation/refund or shortfall. Detailed mode applies FICA, an inflation-indexed standard deduction, progressive federal brackets, and a flat state rate. Married Filing Jointly couples combine taxable wages for one joint bracket calculation and split withholding proportionally. This is an estimate, not tax advice.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Pre-tax &amp; post-tax contributions</h3>
+              <p>401(k) and HSA (and accounts marked pre-tax) are deducted from gross payroll before tax withholding; 401(k) employer match is deposited when the contribution occurs. Other account contributions transfer from checking after tax on their contribution schedule.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Expenses &amp; payment priority</h3>
+              <p>Recurring expenses occur on their day/frequency schedule. Pre-tax expenses are withheld from upcoming paychecks (reducing taxable wages) when possible; post-tax expenses are paid from household accounts. Costs are split evenly across people; if one person is short, others cover the remainder. Payment order: checking, HYSA/HSA, brokerage, Roth IRA, then 401(k).</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Account liquidity &amp; penalties</h3>
+              <p>The <em>Liquid</em> flag controls penalty treatment for early access. Non-liquid 401(k) withdrawals before age 59.5 apply a 10% penalty proxy; non-liquid HSA withdrawals before 65 apply a 20% penalty proxy. Roth IRA contributions (basis) come out first penalty-free; earnings withdrawn early from a non-liquid Roth use a 10% penalty proxy (5-year rule/taxes not modeled). Eligible retirement/HSA accounts auto-unlock to liquid when access age is reached (and retirement date has passed, if set).</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Monte Carlo (fixed defaults)</h3>
+              <p>Monte Carlo runs 10 simulations with randomized market conditions and emergency expenses. Annual ranges: inflation 1%&ndash;6%, HYSA 2%&ndash;6%, stock -15% to 18%. Rates evolve monthly with a random-walk/momentum model (bounded to ranges). Emergency expense: $2,500 (today&rsquo;s dollars, inflation-adjusted) with a 10% annual chance (daily probability). Net-worth chart shows median + 25th&ndash;75th percentile band; other results use the median end-net-worth run.</p>
+            </div>
+            <div class="assumption-item">
+              <h3>Not modeled / simplified</h3>
+              <p>No Social Security, Medicare/IRMAA, capital-gains tax modeling, Roth 5-year rule, contribution limits enforcement, loan/interest dynamics, or detailed investment fees. Emergency expenses and market shocks are simplified random models. Results are educational estimates, not predictions or financial/tax advice.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
     <section class="section section-soft">
       <div class="container callout">
         <div>

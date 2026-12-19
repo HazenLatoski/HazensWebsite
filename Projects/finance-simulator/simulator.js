@@ -489,6 +489,18 @@
     }
     get isMarriedFilingJointly() { return this.filing_status === "married_filing_jointly"; }
     isRetired(currentDate) { return this.retirement_date !== null && currentDate >= this.retirement_date; }
+    unlockEligibleAccounts(currentDate) {
+      // Mark retirement/HSA accounts as liquid when access requirements are met.
+      // If a retirement date is set, require retirement as well (matches Python model).
+      const retirementOk = (this.retirement_date === null) || this.isRetired(currentDate);
+      for (const acc of this.accounts) {
+        if (acc.account_type === "401k" || acc.account_type === "roth_ira" || acc.account_type === "roth" || acc.account_type === "trad_ira") {
+          if (retirementOk && this.age >= 59.5) acc.is_liquid = true;
+        } else if (acc.account_type === "hsa") {
+          if (retirementOk && this.age >= 65) acc.is_liquid = true;
+        }
+      }
+    }
     getTotalActiveBiweeklyGross(currentDate, inflationFactor) {
       if (this.isRetired(currentDate)) return 0;
       let total = 0;
@@ -777,9 +789,10 @@
       const dailyStockMultiplier = Math.pow(1 + stockRate, 1 / 365.25);
       const dailyInflationMultiplier = Math.pow(1 + inflationRate, 1 / 365.25);
 
-      // 1. Age + growth
+      // 1. Age + growth + account access unlocks
       for (const person of people) {
         person.age += 1 / 365.25;
+        person.unlockEligibleAccounts(currentDate);
         for (const acc of person.accounts) {
           if (acc.account_type === "hyse" || acc.account_type === "hysa") {
             acc.balance *= dailyHysaMultiplier;
@@ -1405,14 +1418,14 @@
     const p = getSelectedPerson();
     const sub = $("accounts-panel-subtext");
     if (!p) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">Add a person to edit accounts.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-row">Add a person to edit accounts.</td></tr>';
       if (sub) sub.textContent = "Select a person above to view and edit their accounts.";
       return;
     }
-    if (sub) sub.textContent = `Accounts for ${p.name || "selected person"}.`;
+    if (sub) sub.textContent = `Accounts for ${p.name || "selected person"}. Liquid accounts can be used freely for expenses; non-liquid 401(k)/Roth/HSA may incur penalties before access age (and auto-unlock when eligible).`;
     const items = p.accounts || [];
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">No accounts for this person.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-row">No accounts for this person.</td></tr>';
       return;
     }
     tbody.innerHTML = items.map((a, aIdx) => `
@@ -1428,6 +1441,7 @@
         <td><input class="table-input num" type="number" step="1" min="1" data-action="account-field" data-a="${aIdx}" data-field="contribution_frequency_days" value="${escapeHtml(a.contribution_frequency_days)}"></td>
         <td><input class="table-input num" type="number" step="0.01" min="0" data-action="account-field" data-a="${aIdx}" data-field="employer_match_pct" value="${escapeHtml(a.employer_match_pct)}" ${a.account_type === "401k" ? "" : "disabled"} title="401(k) employer match (decimal, e.g. 0.5 for 50%)"></td>
         <td style="text-align:center;"><input class="table-check" type="checkbox" data-action="account-check" data-a="${aIdx}" data-field="is_pre_tax" ${a.is_pre_tax ? "checked" : ""}></td>
+        <td style="text-align:center;"><input class="table-check" type="checkbox" data-action="account-check" data-a="${aIdx}" data-field="is_liquid" ${a.is_liquid ? "checked" : ""}></td>
         <td class="row-actions"><button type="button" class="mini-btn danger" data-action="remove-account" data-a="${aIdx}">Remove</button></td>
       </tr>`).join("");
   }

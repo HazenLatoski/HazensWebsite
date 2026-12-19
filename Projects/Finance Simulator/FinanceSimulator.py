@@ -341,6 +341,20 @@ class Person:
     def is_retired(self, current_date: datetime) -> bool:
         return self.retirement_date is not None and current_date >= self.retirement_date
 
+    def unlock_eligible_accounts(self, current_date: datetime):
+        """
+        Mark retirement/HSA accounts as liquid when account access requirements
+        are met. If a retirement date is set, require retirement as well.
+        """
+        retirement_ok = (self.retirement_date is None) or self.is_retired(current_date)
+        for acc in self.accounts:
+            if acc.account_type in ("401k", "roth_ira", "roth", "trad_ira"):
+                if retirement_ok and self.age >= 59.5:
+                    acc.is_liquid = True
+            elif acc.account_type == "hsa":
+                if retirement_ok and self.age >= 65:
+                    acc.is_liquid = True
+
     def get_total_active_biweekly_gross(self, current_date: datetime, inflation_factor: float) -> float:
         """Sums up the biweekly gross across all active income sources for today."""
         if self.is_retired(current_date):
@@ -939,9 +953,10 @@ class Scenario:
             daily_stock_multiplier = (1 + stock_rate) ** (1 / 365.25)
             daily_inflation_multiplier = (1 + inflation_rate) ** (1 / 365.25)
 
-            # 1. Update ages and apply daily investment growth for everyone.
+            # 1. Update ages, unlock eligible accounts, and apply daily investment growth.
             for person in self.household.people:
                 person.age += 1 / 365.25
+                person.unlock_eligible_accounts(current_date)
                 for acc in person.accounts:
                     if acc.account_type in ("hyse", "hysa"):
                         acc.balance *= daily_hysa_multiplier

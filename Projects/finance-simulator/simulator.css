@@ -704,3 +704,43 @@
     align-items: flex-start;
   }
 }
+
+/* ========== Assumptions ========== */
+.assumptions-panel .section-lead {
+  max-width: 900px;
+  margin-bottom: 22px;
+}
+
+.assumptions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.assumption-item {
+  padding: 16px 18px;
+  background: #f8fafb;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+}
+
+.assumption-item h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #1f3640;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.assumption-item p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.7;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 900px) {
+  .assumptions-grid {
+    grid-template-columns: 1fr;
+  }
+}
