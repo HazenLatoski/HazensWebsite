@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Finance Simulator - project a household financial future. Runs in your browser.">
+  <title>Hazen | Finance Simulator</title>
+  <link rel="stylesheet" href="../../styles.css">
+  <link rel="stylesheet" href="simulator.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="../../index.html" aria-label="Hazen home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Hazen</span>
+      </a>
+
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav id="site-nav" class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="../../index.html">Home</a>
+        <a class="nav-link" href="../../about.html">About</a>
+        <a class="nav-link active" href="../../projects.html" aria-current="page">Projects</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="eyebrow">Project</p>
+        <h1>Finance Simulator</h1>
+        <p class="lead">A browser-based household finance simulator. It projects income, taxes, expenses, account growth, and net worth over time. This web version is preloaded with <strong>The Latoskis</strong> example scenario &mdash; tweak the numbers and run it yourself.</p>
+        <p class="sim-disclaimer">For planning and curiosity only. This is a simplified model, not financial advice.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="sim-toolbar">
+          <div class="sim-toolbar-left">
+            <button class="button button-primary" id="run-sim-btn" type="button">Run Simulation</button>
+            <button class="button button-secondary" id="reset-default-btn" type="button">Reset to "The Latoskis"</button>
+          </div>
+          <div class="sim-toolbar-right">
+            <label class="button button-secondary sim-file-label" for="load-config-input">
+              Load Config
+              <input id="load-config-input" type="file" accept=".json,application/json" class="sr-only">
+            </label>
+            <button class="button button-secondary" id="download-config-btn" type="button">Download Config</button>
+          </div>
+        </div>
+        <p id="sim-status" class="sim-status" role="status" aria-live="polite">Loading The Latoskis example...</p>
+
+        <div class="sim-layout">
+          <div class="sim-config-col">
+            <div class="panel">
+              <h2>Scenario</h2>
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field-label">Scenario name</span>
+                  <input class="field-input" id="scenario-name" type="text">
+                </label>
+                <label class="field">
+                  <span class="field-label">Start date</span>
+                  <input class="field-input" id="start-date" type="date">
+                </label>
+                <label class="field">
+                  <span class="field-label">End date</span>
+                  <input class="field-input" id="end-date" type="date">
+                </label>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2>Market assumptions</h2>
+              <div class="form-grid form-grid-3">
+                <label class="field">
+                  <span class="field-label">Inflation (annual)</span>
+                  <div class="field-with-suffix">
+                    <input class="field-input" id="inflation-rate" type="number" step="0.1" min="0">
+                    <span class="field-suffix">%</span>
+                  </div>
+                </label>
+                <label class="field">
+                  <span class="field-label">HYSA / savings (annual)</span>
+                  <div class="field-with-suffix">
+                    <input class="field-input" id="hysa-rate" type="number" step="0.1" min="0">
+                    <span class="field-suffix">%</span>
+                  </div>
+                </label>
+                <label class="field">
+                  <span class="field-label">Stock market (annual)</span>
+                  <div class="field-with-suffix">
+                    <input class="field-input" id="stock-rate" type="number" step="0.1" min="0">
+                    <span class="field-suffix">%</span>
+                  </div>
+                </label>
+              </div>
+              <p class="field-hint">Rates are annual averages. The simulation compounds daily and reports values in real (inflation-adjusted) 2026 dollars.</p>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <div>
+                  <h2>People</h2>
+                  <p class="panel-subtext">People, income sources, and accounts. The default example is preloaded.</p>
+                </div>
+                <button class="button button-secondary button-small" id="add-person-btn" type="button">+ Add person</button>
+              </div>
+              <div id="people-list" class="people-list"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <div>
+                  <h2>Expenses</h2>
+                  <p class="panel-subtext">Recurring household expenses. Inflation-adjusted expenses grow with inflation over time.</p>
+                </div>
+                <button class="button button-secondary button-small" id="add-expense-btn" type="button">+ Add expense</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="expenses-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Amount</th>
+                      <th>Every (days)</th>
+                      <th>Start</th>
+                      <th>End</th>
+                      <th>Inflation</th>
+                      <th>Pre-tax</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="expenses-tbody">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="sim-results-col">
+            <div class="panel">
+              <h2>Results</h2>
+              <p class="panel-subtext">Run the simulation to see projections. Values are shown in real 2026 dollars.</p>
+              <div class="stats-grid">
+                <div class="stat-card">
+                  <p class="stat-label">Final total net worth</p>
+                  <p class="stat-value" id="stat-total-nw">$&mdash;</p>
+                </div>
+                <div class="stat-card">
+                  <p class="stat-label">Final liquid net worth</p>
+                  <p class="stat-value" id="stat-liquid-nw">$&mdash;</p>
+                </div>
+                <div class="stat-card">
+                  <p class="stat-label">Total income (real)</p>
+                  <p class="stat-value" id="stat-income">$&mdash;</p>
+                </div>
+                <div class="stat-card">
+                  <p class="stat-label">Total expenses paid (real)</p>
+                  <p class="stat-value" id="stat-expenses">$&mdash;</p>
+                </div>
+              </div>
+              <div id="sim-warnings" class="sim-warnings" aria-live="polite"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <h2>Net worth over time</h2>
+                <p class="chart-note">Real 2026 dollars</p>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="networth-chart" height="320" aria-label="Net worth over time chart" role="img"></canvas>
+              </div>
+              <p class="chart-empty" id="networth-empty">Run the simulation to see the chart.</p>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header-row">
+                <h2>Income vs. expenses</h2>
+                <p class="chart-note">Cumulative, real 2026 dollars</p>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="cashflow-chart" height="300" aria-label="Income versus expenses chart" role="img"></canvas>
+              </div>
+              <p class="chart-empty" id="cashflow-empty">Run the simulation to see the chart.</p>
+            </div>
+
+            <div class="panel">
+              <h2>Final account balances</h2>
+              <p class="panel-subtext">End-of-simulation balances per account (real 2026 dollars).</p>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Person</th>
+                      <th>Account</th>
+                      <th>Type</th>
+                      <th class="num">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody id="balances-tbody">
+                    <tr><td colspan="4" class="empty-row">Run the simulation to see balances.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft">
+      <div class="container callout">
+        <div>
+          <p class="eyebrow">About this project</p>
+          <h2>How it works</h2>
+          <p class="section-lead">This simulator models biweekly paychecks, pre-tax deductions (like 401(k)/HSA), payroll tax withholding with a year-end reconciliation, recurring expenses, account growth, and a simple expense-payment priority. It's a web port of the original Python/desktop version so friends and family can try it without installing anything.</p>
+        </div>
+        <div class="callout-action">
+          <a class="button button-secondary" href="../../projects.html">Back to Projects</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark small" aria-hidden="true">H</span> Hazen</p>
+      <p class="footer-text">Built to share my work with friends and family.</p>
+      <p class="footer-links">
+        <a href="../../index.html">Home</a>
+        <a href="../../about.html">About</a>
+        <a href="../../projects.html">Projects</a>
+      </p>
+      <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="../../script.js"></script>
+  <script src="simulator.js"></script>
+</body>
+</html>
