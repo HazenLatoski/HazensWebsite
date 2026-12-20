@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Explore the changing geometry of the Sun, Earth, and Moon with six interactive views.">
+  <title>Hazen | Earth Moon And Sun</title>
+  <link rel="stylesheet" href="../../styles.css">
+  <link rel="stylesheet" href="orbital-explorer.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="../../index.html" aria-label="Hazen home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Hazen</span>
+      </a>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="../../index.html">Home</a>
+        <a class="nav-link" href="../../about.html">About</a>
+        <a class="nav-link active" href="../../projects.html" aria-current="page">Projects</a>
+        <a class="nav-link" href="../../blog.html">Blog</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero orbital-hero">
+      <div class="container">
+        <p class="eyebrow">Interactive project</p>
+        <h1>Earth Moon And Sun</h1>
+        <p class="lead">Watch the Earth and Moon move, explore six different viewpoints, and see how their alignment creates eclipses.</p>
+      </div>
+    </section>
+
+    <section class="section orbital-section">
+      <div class="container">
+        <div class="orbital-toolbar">
+          <div class="orbital-date-summary" aria-live="polite">
+            <p id="date-summary">Loading date…</p>
+            <span id="moon-cycle">Moon Cycle: —</span>
+          </div>
+          <div class="orbital-controls">
+            <label class="orbital-field">
+              <span>City</span>
+              <select id="city-select" aria-label="Display time for city">
+                <option value="America/New_York">NYC</option>
+                <option value="America/Chicago">CHI</option>
+                <option value="America/Denver">DEN</option>
+                <option value="America/Los_Angeles">LAX</option>
+              </select>
+            </label>
+            <label class="orbital-field orbital-time-field">
+              <span>Date &amp; time</span>
+              <input id="time-input" type="datetime-local" step="60" aria-label="Simulation date and time">
+            </label>
+            <div class="transport-controls" aria-label="Simulation playback">
+              <button class="button button-primary" id="play-btn" type="button">Play</button>
+              <button class="button button-secondary" id="pause-btn" type="button">Pause</button>
+              <button class="button button-secondary" id="reset-btn" type="button">Reset Time</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="orbital-status" id="orbital-status" role="status" aria-live="polite">Paused</p>
+
+        <div class="orbital-grid" aria-label="Six views of the Sun, Earth, and Moon">
+          <article class="orbital-tile">
+            <h2>Moon As Seen From Above</h2>
+            <p class="tile-caption">Seen from above the ecliptic; Earth direction marked</p>
+            <canvas id="moon-top-view" aria-label="Top-down view of the Moon and its Earth direction marker"></canvas>
+          </article>
+          <article class="orbital-tile">
+            <h2>Sun As Seen From Earth</h2>
+            <p class="tile-caption">Maximum apparent Sun coverage along the eclipse path</p>
+            <canvas id="sun-view" aria-label="View of the Sun and Moon as seen from Earth"></canvas>
+          </article>
+          <article class="orbital-tile">
+            <h2>Moon As Seen From Earth</h2>
+            <p class="tile-caption">The Moon’s changing phase from our viewpoint</p>
+            <canvas id="moon-earth-view" aria-label="The Moon phase as seen from Earth"></canvas>
+          </article>
+          <article class="orbital-tile">
+            <h2>Top-Down Orbital View</h2>
+            <p class="tile-caption">Heliocentric view; Moon orbit visually exaggerated</p>
+            <canvas id="top-orbit-view" aria-label="Top-down view of Earth orbiting the Sun and the Moon orbiting Earth"></canvas>
+          </article>
+          <article class="orbital-tile">
+            <h2>Orthogonal Orbital View</h2>
+            <p class="tile-caption">Side view of the Earth-Moon plane and its inclination</p>
+            <canvas id="side-orbit-view" aria-label="Side view of the Sun, Earth, and Moon orbits"></canvas>
+          </article>
+          <article class="orbital-tile">
+            <h2>Earth’s Sun-Facing Side</h2>
+            <p class="tile-caption">Moon-shadow position shown against Earth</p>
+            <canvas id="earth-shadow-view" aria-label="Earth's sun-facing side and the projected Moon shadow"></canvas>
+          </article>
+        </div>
+
+        <div class="eclipse-presets">
+          <div class="preset-group">
+            <h2>Upcoming Solar Eclipses</h2>
+            <div class="preset-buttons" id="solar-presets"></div>
+          </div>
+          <div class="preset-group">
+            <h2>Upcoming Lunar Eclipses</h2>
+            <div class="preset-buttons" id="lunar-presets"></div>
+          </div>
+        </div>
+
+        <p class="orbital-note">Earth and Moon positions are calculated locally with Astronomy Engine using VSOP87 and improved lunar theory (approximately 1 arcminute accuracy). During a solar eclipse, playback advances at one simulated minute per second until the eclipse ends, and screen darkness follows the maximum Sun coverage anywhere along the global eclipse path. This is not a local eclipse-visibility forecast. Orbit paths are visually exaggerated. Astronomy Engine is included under its MIT license.</p>
+        <a class="button button-secondary back-projects" href="../../projects.html">Back to Projects</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark small" aria-hidden="true">H</span> Hazen</p>
+      <p class="footer-text">Built to share my work with friends and family.</p>
+      <p class="footer-links">
+        <a href="../../index.html">Home</a>
+        <a href="../../about.html">About</a>
+        <a href="../../projects.html">Projects</a>
+        <a href="../../blog.html">Blog</a>
+      </p>
+      <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
+    </div>
+  </footer>
+  <script src="../../script.js"></script>
+  <script src="astronomy.browser.min.js"></script>
+  <script src="orbital-explorer.js"></script>
+</body>
+</html>

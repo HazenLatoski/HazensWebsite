@@ -1,0 +1,295 @@
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import numpy as np
+
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+AU_KM = 149_597_870.7
+EARTH_RADIUS_KM = 6_378.137
+MOON_RADIUS_KM = 1_737.4
+BASE_MOON_DIST_KM = 384_400.0
+SIDEREAL_DAY_S = 86_164.0905
+LUNAR_PERIOD_S = 27.321661 * 86_400.0
+EARTH_PERIOD_S = 365.25636 * 86_400.0
+OBLIQUITY = np.deg2rad(23.439)
+
+
+@dataclass
+class ExtraMoon:
+    name: str
+    radius_km: float
+    semi_major_km: float
+    phase_rad: float
+    speed_rad_s: float
+
+
+def rot_z(angle: float) -> np.ndarray:
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def rot_x(angle: float) -> np.ndarray:
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+
+
+class AddMoonDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Add Moon")
+        layout = QFormLayout(self)
+
+        self.radius_spin = QDoubleSpinBox()
+        self.radius_spin.setRange(50.0, 50_000.0)
+        self.radius_spin.setValue(MOON_RADIUS_KM)
+        self.radius_spin.setSuffix(" km")
+
+        self.dist_spin = QDoubleSpinBox()
+        self.dist_spin.setRange(20_000.0, 2_000_000.0)
+        self.dist_spin.setValue(650_000.0)
+        self.dist_spin.setSuffix(" km (from Earth)")
+
+        layout.addRow("Moon radius:", self.radius_spin)
+        layout.addRow("Orbit distance:", self.dist_spin)
+
+        btns = QHBoxLayout()
+        ok = QPushButton("Add")
+        cancel = QPushButton("Cancel")
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        btns.addWidget(ok)
+        btns.addWidget(cancel)
+        layout.addRow(btns)
+
+
+class OrbitalExplorer(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Sun–Earth–Moon Multi-Frame Explorer")
+        self.resize(1360, 860)
+
+        self.epoch = datetime(2026, 12, 19, 15, 39, tzinfo=timezone.utc)
+        self.sim_time = self.epoch
+        self.direction = 0  # -1 reverse, 0 paused, +1 forward
+        self.time_scale_s_per_tick = 3600.0 * 6.0  # 6 hours per tick
+        self.sun_dist_offset_au = 0.0
+        self.extra_moons: list[ExtraMoon] = []
+
+        root = QWidget()
+        self.setCentralWidget(root)
+        main_layout = QVBoxLayout(root)
+
+        # Controls bar
+        controls = QHBoxLayout()
+        self.time_label = QLabel()
+        self.btn_rev = QPushButton("Reverse")
+        self.btn_play = QPushButton("Play")
+        self.btn_pause = QPushButton("Pause")
+        self.btn_fwd = QPushButton("Forward")
+        self.btn_add_moon = QPushButton("Add Moon")
+
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(-40, 40)  # -0.40 AU to +0.40 AU offset
+        self.slider.setValue(0)
+        self.slider_label = QLabel("Sun-Moon Offset: +0.00 AU")
+
+        controls.addWidget(self.time_label)
+        controls.addWidget(self.btn_rev)
+        controls.addWidget(self.btn_play)
+        controls.addWidget(self.btn_pause)
+        controls.addWidget(self.btn_fwd)
+        controls.addSpacing(16)
+        controls.addWidget(self.slider_label)
+        controls.addWidget(self.slider, stretch=1)
+        controls.addWidget(self.btn_add_moon)
+        main_layout.addLayout(controls)
+
+        # Matplotlib multi-panel canvas
+        self.fig = Figure(figsize=(13, 8), constrained_layout=True)
+        gs = self.fig.add_gridspec(2, 3)
+        self.ax_top = self.fig.add_subplot(gs[:, 0])
+        self.ax_earth_ecef = self.fig.add_subplot(gs[0, 1])
+        self.ax_earth_eci = self.fig.add_subplot(gs[0, 2])
+        self.ax_moon_ecef = self.fig.add_subplot(gs[1, 1])
+        self.ax_moon_eci = self.fig.add_subplot(gs[1, 2])
+
+        self.canvas = FigureCanvasQTAgg(self.fig)
+        main_layout.addWidget(self.canvas, stretch=1)
+
+        # Wire events
+        self.btn_rev.clicked.connect(lambda: self._set_dir(-1))
+        self.btn_play.clicked.connect(lambda: self._set_dir(1))
+        self.btn_pause.clicked.connect(lambda: self._set_dir(0))
+        self.btn_fwd.clicked.connect(self._step_forward)
+        self.btn_add_moon.clicked.connect(self._open_add_moon)
+        self.slider.valueChanged.connect(self._on_slider)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(50)
+        self.timer.timeout.connect(self._tick)
+
+        self._redraw()
+
+    def _set_dir(self, d: int):
+        self.direction = d
+        if d == 0:
+            self.timer.stop()
+        else:
+            self.timer.start()
+
+    def _step_forward(self):
+        self.sim_time += timedelta(seconds=self.time_scale_s_per_tick)
+        self._redraw()
+
+    def _on_slider(self, val: int):
+        self.sun_dist_offset_au = val / 100.0
+        self.slider_label.setText(f"Sun-Moon Offset: {self.sun_dist_offset_au:+.2f} AU")
+        self._redraw()
+
+    def _open_add_moon(self):
+        dlg = AddMoonDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            idx = len(self.extra_moons) + 2
+            r_km = dlg.radius_spin.value()
+            a_km = dlg.dist_spin.value()
+            # Kepler-like angular rate scaled from primary Moon
+            omega = (2 * np.pi / LUNAR_PERIOD_S) * (BASE_MOON_DIST_KM / a_km) ** 1.5
+            phase = (self.sim_time - self.epoch).total_seconds() * omega
+            self.extra_moons.append(ExtraMoon(f"Moon-{idx}", r_km, a_km, phase, omega))
+            self._redraw()
+
+    def _tick(self):
+        dt = self.direction * self.time_scale_s_per_tick
+        self.sim_time += timedelta(seconds=dt)
+        self._redraw()
+
+    def _redraw(self):
+        t_s = (self.sim_time - self.epoch).total_seconds()
+        self.time_label.setText(f"UTC: {self.sim_time:%Y-%m-%d %H:%M:%S}")
+
+        # Heliocentric positions (AU)
+        theta_e = 2 * np.pi * (t_s / EARTH_PERIOD_S)
+        earth_helio_au = np.array([np.cos(theta_e), np.sin(theta_e), 0.0])
+        sun_helio_au = np.zeros(3)
+
+        # Primary Moon relative to Earth (in km), modulated by slider offset
+        theta_m = 2 * np.pi * (t_s / LUNAR_PERIOD_S)
+        r_m_km = max(50_000.0, BASE_MOON_DIST_KM + self.sun_dist_offset_au * AU_KM * 0.02)
+        moon_rel_eci_km = np.array([r_m_km * np.cos(theta_m), r_m_km * np.sin(theta_m), 0.0])
+        moon_helio_au = earth_helio_au + moon_rel_eci_km / AU_KM
+
+        # Rotation matrices
+        gmst = 2 * np.pi * (t_s / SIDEREAL_DAY_S)
+        R_eci_to_ecef = rot_z(gmst) @ rot_x(OBLIQUITY)
+        R_mci_to_mbody = rot_z(theta_m)  # Tidally locked baseline
+
+        sun_dir_eci = (sun_helio_au - earth_helio_au)
+        sun_dir_eci /= np.linalg.norm(sun_dir_eci) + 1e-12
+
+        # 1. Top-down 2D view
+        ax = self.ax_top
+        ax.clear()
+        circ = np.linspace(0, 2 * np.pi, 200)
+        ax.plot(np.cos(circ), np.sin(circ), "--", color="gray", lw=0.8, label="Earth orbit")
+        ax.scatter([0], [0], s=260, color="gold", edgecolors="orange", label="Sun")
+        ax.scatter([earth_helio_au[0]], [earth_helio_au[1]], s=90, color="dodgerblue", label="Earth")
+        ax.scatter([moon_helio_au[0]], [moon_helio_au[1]], s=35, color="silver", edgecolors="black", label="Moon")
+
+        for m in self.extra_moons:
+            ang = m.phase_rad + t_s * m.speed_rad_s
+            pos = earth_helio_au + (m.semi_major_km / AU_KM) * np.array([np.cos(ang), np.sin(ang), 0.0])
+            size = np.clip(m.radius_km / MOON_RADIUS_KM * 35.0, 12.0, 180.0)
+            ax.scatter([pos[0]], [pos[1]], s=size, alpha=0.85, label=m.name)
+
+        ax.set_aspect("equal")
+        ax.set_xlim(-1.6, 1.6)
+        ax.set_ylim(-1.6, 1.6)
+        ax.set_title("Top-Down (Ecliptic XY)")
+        ax.legend(loc="upper right", fontsize=8)
+
+        # 2. Earth Sun-Side (ECEF)
+        ax = self.ax_earth_ecef
+        ax.clear()
+        sun_ecef = R_eci_to_ecef @ sun_dir_eci
+        ax.add_patch(plt_circle((0, 0), 1.0, facecolor="#1f6feb", edgecolor="white"))
+        ax.quiver(0, 0, sun_ecef[0], sun_ecef[1], angles="xy", scale_units="xy", scale=1.1, color="gold", width=0.04)
+        # Prime meridian marker projected in ECEF
+        pm_ecef = R_eci_to_ecef @ np.array([1.0, 0.0, 0.0])
+        ax.plot([0, pm_ecef[0]], [0, pm_ecef[1]], color="lime", lw=2, label="Prime Meridian")
+        self._style_limb_ax(ax, "Earth Sun-Side (ECEF)", sun_ecef)
+
+        # 3. Earth ECI (2D inertial)
+        ax = self.ax_earth_eci
+        ax.clear()
+        ax.plot(r_m_km * np.cos(circ), r_m_km * np.sin(circ), ":", color="gray", lw=0.9)
+        ax.scatter([0], [0], s=140, color="dodgerblue")
+        ax.scatter([moon_rel_eci_km[0]], [moon_rel_eci_km[1]], s=45, color="silver", edgecolors="black")
+        for m in self.extra_moons:
+            ang = m.phase_rad + t_s * m.speed_rad_s
+            mx, my = m.semi_major_km * np.cos(ang), m.semi_major_km * np.sin(ang)
+            ax.scatter([mx], [my], s=np.clip(m.radius_km / MOON_RADIUS_KM * 45.0, 14.0, 160.0))
+        ax.quiver(0, 0, sun_dir_eci[0] * 3e5, sun_dir_eci[1] * 3e5, angles="xy", scale_units="xy", scale=1, color="gold")
+        lim = max(9e5, *(m.semi_major_km * 1.15 for m in self.extra_moons))
+        ax.set_xlim(-lim, lim)
+        ax.set_ylim(-lim, lim)
+        ax.set_aspect("equal")
+        ax.set_title("Earth Inertial (ECI)")
+
+        # 4. Moon Sun-Side (Body-Fixed)
+        ax = self.ax_moon_ecef
+        ax.clear()
+        sun_moon_body = R_mci_to_mbody @ sun_dir_eci
+        ax.add_patch(plt_circle((0, 0), 1.0, facecolor="#9aa0a6", edgecolor="white"))
+        ax.quiver(0, 0, sun_moon_body[0], sun_moon_body[1], angles="xy", scale_units="xy", scale=1.1, color="gold", width=0.04)
+        self._style_limb_ax(ax, "Moon Sun-Side (Body-Fixed)", sun_moon_body)
+
+        # 5. Moon Inertial (MCI)
+        ax = self.ax_moon_eci
+        ax.clear()
+        earth_rel_mci = -moon_rel_eci_km
+        ax.scatter([0], [0], s=80, color="silver", edgecolors="black", label="Moon")
+        ax.scatter([earth_rel_mci[0]], [earth_rel_mci[1]], s=140, color="dodgerblue", label="Earth")
+        ax.quiver(0, 0, sun_dir_eci[0] * 3e5, sun_dir_eci[1] * 3e5, angles="xy", scale_units="xy", scale=1, color="gold")
+        ax.set_xlim(-9e5, 9e5)
+        ax.set_ylim(-9e5, 9e5)
+        ax.set_aspect("equal")
+        ax.set_title("Moon Inertial (MCI)")
+
+        self.canvas.draw_idle()
+
+    @staticmethod
+    def _style_limb_ax(ax, title: str, sun_vec: np.ndarray):
+        ax.set_xlim(-1.5, 1.5)
+        ax.set_ylim(-1.5, 1.5)
+        ax.set_aspect("equal")
+        ax.set_facecolor("#0b0f19")
+        ax.set_title(title)
+        ax.text(-1.42, 1.25, f"Sun cosθ={sun_vec[0]:+.2f}", color="gold", fontsize=8)
+
+
+def plt_circle(xy, radius, **kwargs):
+    from matplotlib.patches import Circle
+    return Circle(xy, radius, **kwargs)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    win = OrbitalExplorer()
+    win.show()
+    sys.exit(app.exec())

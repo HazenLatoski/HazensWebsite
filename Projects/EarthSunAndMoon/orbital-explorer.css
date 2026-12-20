@@ -1,0 +1,565 @@
+.orbital-hero {
+  padding-bottom: 30px;
+}
+
+.orbital-section {
+  padding-top: 20px;
+}
+
+.orbital-toolbar {
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.orbital-date-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.orbital-date-summary p {
+  margin: 0;
+  font-size: 1.06rem;
+}
+
+.orbital-date-summary span {
+  color: var(--ink-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.orbital-controls {
+  display: flex;
+  align-items: end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.orbital-field {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.orbital-field select,
+.orbital-field input {
+  min-height: 42px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.orbital-time-field {
+  min-width: 230px;
+}
+
+.transport-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transport-controls .button {
+  min-height: 42px;
+}
+
+.orbital-status {
+  min-height: 1.4em;
+  margin: 12px 2px;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+}
+
+.orbital-status.eclipse {
+  color: #a53424;
+  font-weight: 800;
+}
+
+.orbital-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.orbital-tile {
+  min-width: 0;
+  padding: 14px 14px 10px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.orbital-tile h2 {
+  margin: 0;
+  color: #273642;
+  font-size: 0.98rem;
+  line-height: 1.35;
+}
+
+.tile-caption {
+  min-height: 2.7em;
+  margin: 4px 0 8px;
+  color: var(--ink-muted);
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.orbital-tile canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.18 / 1;
+  background: #fff;
+}
+
+#earth-shadow-view {
+  background: #0b0f19;
+  border-radius: 6px;
+}
+
+.eclipse-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.preset-group {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.preset-group h2 {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+.preset-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.preset-button {
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--primary);
+  background: var(--primary-pale);
+  border: 1px solid #d3e6e1;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preset-button:hover {
+  background: #dceee9;
+}
+
+.orbital-note {
+  max-width: 900px;
+  margin: 18px 0;
+  color: var(--ink-muted);
+  font-size: 0.84rem;
+  line-height: 1.65;
+}
+
+.back-projects {
+  margin-top: 2px;
+}
+
+@media (max-width: 980px) {
+  .orbital-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .orbital-toolbar {
+    padding: 16px;
+  }
+
+  .orbital-date-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .orbital-controls {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: 0.7fr 1.3fr;
+    gap: 10px;
+  }
+
+  .orbital-time-field {
+    min-width: 0;
+  }
+
+  .transport-controls {
+    grid-column: 1 / -1;
+  }
+
+  .transport-controls .button {
+    flex: 1;
+    padding-inline: 9px;
+    font-size: 0.84rem;
+  }
+
+  .orbital-grid {
+    gap: 10px;
+  }
+
+  .orbital-tile {
+    padding: 10px 9px 7px;
+  }
+
+  .orbital-tile h2 {
+    font-size: 0.86rem;
+  }
+
+  .tile-caption {
+    min-height: 3.7em;
+    font-size: 0.69rem;
+  }
+
+  .orbital-tile canvas {
+    aspect-ratio: 1 / 1;
+  }
+
+  .eclipse-presets {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .orbital-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .transport-controls {
+    grid-column: auto;
+  }
+
+  .orbital-tile h2 {
+    font-size: 0.8rem;
+  }
+}
+
+/* Solar eclipses tint the whole project red, then fade it to black. */
+body.solar-eclipse-red {
+  --bg: #a52e20;
+  --bg-soft: #92271c;
+  --surface: #87251c;
+  --surface-alt: #7d211a;
+  --ink: #fff0ec;
+  --ink-muted: #f0c9c1;
+  --ink-soft: #e7b5aa;
+  --primary: #ffd2c7;
+  --primary-dark: #ffe4dc;
+  --primary-pale: #6f2018;
+  --border: #c65a49;
+  --border-light: #ad4537;
+  background-color: #a52e20;
+}
+
+body.solar-eclipse-black {
+  --bg: #000;
+  --bg-soft: #080a0f;
+  --surface: #0b0f19;
+  --surface-alt: #111721;
+  --ink: #f2f4f7;
+  --ink-muted: #c1c8d0;
+  --ink-soft: #aab3bf;
+  --primary: #9fd1ff;
+  --primary-dark: #cee6ff;
+  --primary-pale: #192636;
+  --border: #343b45;
+  --border-light: #252c35;
+  background-color: #000;
+}
+
+body,
+.site-header,
+.page-hero,
+.orbital-toolbar,
+.orbital-tile,
+.preset-group,
+.site-footer,
+.orbital-field select,
+.orbital-field input,
+.button,
+.preset-button {
+  transition:
+    background-color 1.4s ease,
+    color 1.4s ease,
+    border-color 1.4s ease,
+    box-shadow 1.4s ease;
+}
+
+body.solar-eclipse-red .site-header {
+  background: rgba(130, 32, 23, 0.96);
+}
+
+body.solar-eclipse-black .site-header {
+  background: rgba(5, 7, 11, 0.96);
+}
+
+body.solar-eclipse-red .page-hero,
+body.solar-eclipse-red .orbital-toolbar,
+body.solar-eclipse-red .orbital-tile,
+body.solar-eclipse-red .preset-group,
+body.solar-eclipse-red .site-footer {
+  background: #87251c;
+  border-color: #c65a49;
+  box-shadow: none;
+}
+
+body.solar-eclipse-black .page-hero,
+body.solar-eclipse-black .orbital-toolbar,
+body.solar-eclipse-black .orbital-tile,
+body.solar-eclipse-black .preset-group,
+body.solar-eclipse-black .site-footer {
+  background: #0b0f19;
+  border-color: #343b45;
+  box-shadow: none;
+}
+
+body.solar-eclipse-red .page-hero {
+  background: linear-gradient(180deg, #b83b2b 0%, #a52e20 100%);
+}
+
+body.solar-eclipse-black .page-hero {
+  background: linear-gradient(180deg, #10151e 0%, #000 100%);
+}
+
+body.solar-eclipse-red .page-hero h1,
+body.solar-eclipse-red .orbital-tile h2,
+body.solar-eclipse-red .preset-group h2,
+body.solar-eclipse-red .orbital-date-summary,
+body.solar-eclipse-red .orbital-date-summary p,
+body.solar-eclipse-red .orbital-date-summary span,
+body.solar-eclipse-red .orbital-status,
+body.solar-eclipse-red .orbital-note,
+body.solar-eclipse-red .tile-caption,
+body.solar-eclipse-red .footer-brand,
+body.solar-eclipse-red .footer-text,
+body.solar-eclipse-red .footer-links a,
+body.solar-eclipse-red .footer-meta,
+body.solar-eclipse-red .brand,
+body.solar-eclipse-red .nav-link {
+  color: #fff0ec;
+}
+
+body.solar-eclipse-black .page-hero h1,
+body.solar-eclipse-black .orbital-tile h2,
+body.solar-eclipse-black .preset-group h2,
+body.solar-eclipse-black .orbital-date-summary,
+body.solar-eclipse-black .orbital-date-summary p,
+body.solar-eclipse-black .orbital-date-summary span,
+body.solar-eclipse-black .orbital-status,
+body.solar-eclipse-black .orbital-note,
+body.solar-eclipse-black .tile-caption,
+body.solar-eclipse-black .footer-brand,
+body.solar-eclipse-black .footer-text,
+body.solar-eclipse-black .footer-links a,
+body.solar-eclipse-black .footer-meta,
+body.solar-eclipse-black .brand,
+body.solar-eclipse-black .nav-link {
+  color: #f2f4f7;
+}
+
+body.solar-eclipse-red .orbital-field,
+body.solar-eclipse-black .orbital-field {
+  color: var(--ink-muted);
+}
+
+body.solar-eclipse-red .orbital-field select,
+body.solar-eclipse-red .orbital-field input {
+  color: #fff0ec;
+  background: #6f2018;
+  border-color: #d16b59;
+}
+
+body.solar-eclipse-black .orbital-field select,
+body.solar-eclipse-black .orbital-field input {
+  color: #f2f4f7;
+  background: #111721;
+  border-color: #454d59;
+}
+
+body.solar-eclipse-red .button-secondary,
+body.solar-eclipse-red .preset-button {
+  color: #fff0ec;
+  background: #6f2018;
+  border-color: #d16b59;
+}
+
+body.solar-eclipse-black .button-secondary,
+body.solar-eclipse-black .preset-button {
+  color: #e2e8ef;
+  background: #111721;
+  border-color: #454d59;
+}
+
+body.solar-eclipse-red .button-primary {
+  color: #fff;
+  background: #641a14;
+}
+
+body.solar-eclipse-black .button-primary {
+  color: #fff;
+  background: #245d8c;
+}
+
+body.solar-eclipse-red .orbital-status.eclipse,
+body.solar-eclipse-black .orbital-status.eclipse {
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .site-header,
+  .page-hero,
+  .orbital-toolbar,
+  .orbital-tile,
+  .preset-group,
+  .site-footer,
+  .orbital-field select,
+  .orbital-field input,
+  .button,
+  .preset-button {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* The screen darkness follows the live maximum solar coverage over Earth. */
+body.solar-eclipse-active {
+  color: var(--solar-text);
+  background-color: var(--solar-background);
+}
+
+body.solar-eclipse-active .site-header,
+body.solar-eclipse-active .page-hero,
+body.solar-eclipse-active .orbital-toolbar,
+body.solar-eclipse-active .orbital-tile,
+body.solar-eclipse-active .preset-group,
+body.solar-eclipse-active .site-footer {
+  color: var(--solar-text);
+  background: var(--solar-surface);
+  border-color: var(--solar-border);
+  box-shadow: none;
+}
+
+body.solar-eclipse-active .site-header {
+  background: var(--solar-background);
+}
+
+body.solar-eclipse-active .page-hero {
+  background: var(--solar-background);
+}
+
+body.solar-eclipse-active .page-hero h1,
+body.solar-eclipse-active .orbital-tile h2,
+body.solar-eclipse-active .preset-group h2,
+body.solar-eclipse-active .orbital-date-summary,
+body.solar-eclipse-active .orbital-date-summary p,
+body.solar-eclipse-active .orbital-date-summary span,
+body.solar-eclipse-active .orbital-status,
+body.solar-eclipse-active .orbital-note,
+body.solar-eclipse-active .tile-caption,
+body.solar-eclipse-active .footer-brand,
+body.solar-eclipse-active .footer-text,
+body.solar-eclipse-active .footer-links a,
+body.solar-eclipse-active .footer-meta,
+body.solar-eclipse-active .brand,
+body.solar-eclipse-active .nav-link {
+  color: var(--solar-text);
+}
+
+body.solar-eclipse-active .tile-caption,
+body.solar-eclipse-active .orbital-date-summary span,
+body.solar-eclipse-active .orbital-status {
+  color: var(--solar-muted);
+}
+
+body.solar-eclipse-active .orbital-field,
+body.solar-eclipse-active .orbital-note {
+  color: var(--solar-muted);
+}
+
+body.solar-eclipse-active .orbital-field select,
+body.solar-eclipse-active .orbital-field input {
+  color: var(--solar-text);
+  background: var(--solar-input);
+  border-color: var(--solar-border);
+}
+
+body.solar-eclipse-active .orbital-tile canvas {
+  background: var(--solar-canvas);
+}
+
+body.solar-eclipse-active .button-secondary,
+body.solar-eclipse-active .preset-button {
+  color: var(--solar-text);
+  background: var(--solar-inset);
+  border-color: var(--solar-border);
+}
+
+body.solar-eclipse-active .button-primary {
+  color: #fff;
+  background: var(--solar-primary);
+}
+
+body.solar-eclipse-active .orbital-status.eclipse {
+  color: #fff;
+}
+
+body.solar-eclipse-active,
+body.solar-eclipse-active .site-header,
+body.solar-eclipse-active .page-hero,
+body.solar-eclipse-active .orbital-toolbar,
+body.solar-eclipse-active .orbital-tile,
+body.solar-eclipse-active .preset-group,
+body.solar-eclipse-active .site-footer,
+body.solar-eclipse-active .orbital-field select,
+body.solar-eclipse-active .orbital-field input,
+body.solar-eclipse-active .button,
+body.solar-eclipse-active .preset-button {
+  transition-duration: 90ms;
+  transition-timing-function: linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.solar-eclipse-active,
+  body.solar-eclipse-active .site-header,
+  body.solar-eclipse-active .page-hero,
+  body.solar-eclipse-active .orbital-toolbar,
+  body.solar-eclipse-active .orbital-tile,
+  body.solar-eclipse-active .preset-group,
+  body.solar-eclipse-active .site-footer,
+  body.solar-eclipse-active .orbital-field select,
+  body.solar-eclipse-active .orbital-field input,
+  body.solar-eclipse-active .button,
+  body.solar-eclipse-active .preset-button {
+    transition-duration: 0.01ms;
+  }
+}
