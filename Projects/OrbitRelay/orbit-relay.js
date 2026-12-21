@@ -5,10 +5,34 @@
   const MU_EARTH = 398600.4418;
   const EARTH_MU = MU_EARTH;
   const EARTH_ROTATION_S = 86164;
+  const ATMOSPHERE_TOP_KM = 150;
+  const ATMOSPHERE_VISUAL_RADIUS_SCALE = 1.2;
+  const ATMOSPHERE_SURFACE_DENSITY_KG_M3 = 0.004;
+  const MAX_DRAG_ACCEL_MS2 = 300;
+  const ATMOSPHERE_SPIN_GAIN = 0.004;
+  const ATMOSPHERE_MAX_SPIN_RAD_S = 0.012;
+  const ANTENNA_AXIS_OFFSET_RAD = Math.PI / 2;
+  const POWER_WATTS = {
+    idle: 12,
+    receiving: 18,
+    orienting: 55,
+    transmitting: 60
+  };
+  const SATELLITE_COLLISION_RADIUS_KM = 160;
+  const MAX_SATELLITES = 64;
+  const GEO_ALTITUDE_KM = 35786;
+  const SATELLITE_MIN_PERIGEE_KM = 165;
+  const SATELLITE_NAMES = [
+    "Aurora", "Beacon", "Cinder", "Draco", "Echo", "Falcon", "Gemini",
+    "Helios", "Ion", "Juno", "Kepler", "Lumen", "Mica", "Nova", "Orion",
+    "Pulsar", "Quasar", "Rhea", "Sirius", "Titan", "Umbra", "Vega"
+  ];
   const G0 = 9.80665;
   const AU_KM = 149597870.7;
   const GAME_TIME_SCALE = 35;
   const ORBIT_TIME_SCALE = 105;
+  const MIN_TIMESTEP_EXPONENT = -4;
+  const MAX_TIMESTEP_EXPONENT = 4;
   const MANEUVER_ACCEL_KM_S2_AT_700KG = 0.00405;
   const MANEUVER_FUEL_FLOW_L_S = 0.00064;
   const FREQUENCY_GHZ = 2.2;
@@ -83,15 +107,15 @@
 
   const ANTENNAS = [
     {
-      type: "Omni / Turnstile",
-      model: "CHORUS-06-CP",
+      type: "Hemispherical",
+      model: "HEMI-180",
       company: "2NDSpace",
-      bandGain: "UHF/VHF; ~0 dBi",
-      pointing: "Wide coverage; almost no pointing puzzle, low rate",
+      bandGain: "UHF/VHF; ~3 dBi (180° hemisphere)",
+      pointing: "180° hemisphere; broad coverage, easy pointing",
       cost: 15000,
       frequencyGHz: 0.4,
-      gameGainDbi: 0,
-      beamDeg: 360,
+      gameGainDbi: 3,
+      beamDeg: 180,
       dataRateScale: 0.25,
       powerDrawScale: 0.6,
       massKg: 2
@@ -208,13 +232,60 @@
     }
   ];
 
-  const UPGRADE_INFO = {
-    battery: {
-      name: "Battery",
-      description: "Store more energy for attitude control and radio operation.",
-      costs: [20000, 55000, 125000],
-      max: 3
+  const BATTERY_TIERS = [
+    {
+      tier: "Micro CubeSat Pack",
+      model: "NanoPower BPX",
+      company: "GomSpace",
+      capacity: "Li-ion; ~100 Wh (28.8 V nominal, ~0.5 kg)",
+      feel: "Tight eclipse budget; great for starter beacons, browns out under heavy burns",
+      gameCapacity: 100,
+      massKg: 0.5,
+      cost: 18000
     },
+    {
+      tier: "Modular LEO Pack",
+      model: "VES16 4S1P",
+      company: "Saft",
+      capacity: "Li-ion; ~67 Wh / 4.5 Ah class (0.7 kg)",
+      feel: "Balanced starter/low-drag pack; forces duty-cycled TX bursts",
+      gameCapacity: 67,
+      massKg: 0.7,
+      cost: 75000
+    },
+    {
+      tier: "Multi-String Pack",
+      model: "VES16 8S4P",
+      company: "Saft",
+      capacity: "Li-ion; up to ~520 Wh / 18 Ah (5.8 kg)",
+      feel: "Comfortably rides out LEO eclipses plus attitude slews",
+      gameCapacity: 520,
+      massKg: 5.8,
+      cost: 280000
+    },
+    {
+      tier: "Heavy GEO / Bus Bank",
+      model: "GEO Li-Ion Bus Battery Bank",
+      company: "Northrop Grumman",
+      capacity: "High-heritage Li-ion architecture (multi-kWh class)",
+      feel: "Deep eclipse endurance & high-rate TX headroom; heavy mounting penalty",
+      gameCapacity: 2500,
+      massKg: 45,
+      cost: 1200000
+    },
+    {
+      tier: "Modular Flagship Array",
+      model: "MA190 Modular Battery",
+      company: "GS Yuasa",
+      capacity: "Space Li-ion; scalable high-capacity cells",
+      feel: "Near-uninterrupted high-power ops & multi-pass relays; steep mass/cost tax",
+      gameCapacity: 6000,
+      massKg: 95,
+      cost: 2900000
+    }
+  ];
+
+  const UPGRADE_INFO = {
     solar: {
       name: "Solar panels",
       description: "Recharge faster while pointed toward the Sun and in sunlight.",
@@ -226,6 +297,12 @@
       description: "Upgrade thrust, propellant, and payload capacity.",
       costs: [450000, 1000000],
       max: 2
+    },
+    collision: {
+      name: "Collision support",
+      description: "Predicts future paths for other satellites. Level 1 adds short future trajectories for satellites above 1000 km; later levels extend the prediction to all orbits and full periods.",
+      costs: [75000, 225000, 650000],
+      max: 3
     }
   };
 
@@ -246,7 +323,7 @@
     };
   });
 
-  const upgrades = { bus: 0, antenna: 0, fuel: 0, battery: 0, solar: 0, launcher: 0 };
+  const upgrades = { bus: 0, antenna: 0, fuel: 0, battery: 0, solar: 0, launcher: 0, collision: 0 };
   const career = { fundsUsd: 0, packages: 0, deliveredMb: 0 };
   let game = createGame();
   let width = 1;
@@ -254,6 +331,9 @@
   let lastFrame = 0;
   let lastStatusKey = "";
   let lastUpgradeSignature = "";
+  let timestepExponent = 0;
+
+  const timestepMultiplier = () => 2 ** timestepExponent;
 
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -274,13 +354,14 @@
   function componentStats() {
     const antenna = ANTENNAS[upgrades.antenna];
     const fuelTank = FUEL_TANKS[upgrades.fuel];
-    const batteryCapacity = 100 + upgrades.battery * 65;
+    const battery = BATTERY_TIERS[upgrades.battery];
+    const batteryCapacity = battery.gameCapacity;
     const busMass = BUS_TIERS[upgrades.bus].gameMassKg;
     const dryMass =
       busMass +
       antenna.massKg +
       18 +
-      24 + upgrades.battery * 12 +
+      battery.massKg +
       22 + upgrades.solar * 19 +
       fuelTank.gameDryMassKg;
     return {
@@ -306,6 +387,14 @@
     return LAUNCH_VEHICLES[upgrades.launcher];
   }
 
+  function approximateBeamwidthDeg(gainDbi) {
+    if (gainDbi <= 0.5) return 360;
+    if (gainDbi <= 3.5) return 180;
+    // Approximate circular-aperture HPBW: theta ≈ sqrt(27000 / G_linear), with G_linear = 10^(dBi / 10).
+    const linearGain = 10 ** (gainDbi / 10);
+    return clamp(Math.sqrt(27000 / linearGain), 2, 360);
+  }
+
   function craftMassKg() {
     const stats = componentStats();
     return stats.dryMass + game.craftFuel * stats.fuelDensityKgL;
@@ -329,6 +418,17 @@
       craftFuel: stats.fuelCapacityL,
       battery: stats.batteryCapacity,
       attitude: 0,
+      spinRate: 0,
+      atmosphereDepth: 0,
+      dragKmS2: 0,
+      adcsActive: false,
+      powerDrawW: POWER_WATTS.idle,
+      powerMode: "IDLE",
+      satellites: [],
+      satelliteSequence: 0,
+      nextSatelliteLaunchAt: 60,
+      explosion: null,
+      collisionName: "",
       mode: "navigate",
       navAngle: 0,
       dataStored: 0,
@@ -379,6 +479,17 @@
     game.lastRxContact = false;
     game.mode = "navigate";
     game.attitude = 0;
+    game.spinRate = 0;
+    game.atmosphereDepth = 0;
+    game.dragKmS2 = 0;
+    game.adcsActive = false;
+    game.powerDrawW = POWER_WATTS.idle;
+    game.powerMode = "IDLE";
+    game.satellites = [];
+    game.satelliteSequence = 0;
+    game.nextSatelliteLaunchAt = 60;
+    game.explosion = null;
+    game.collisionName = "";
     logEvent(`${launchVehicle().name} launch vehicle armed.`);
     setStatus(game.launchIgnited
       ? "Launch thrust active. Steer toward the horizon to build orbital speed."
@@ -392,6 +503,8 @@
     game.launchFuel = 0;
     game.attitude = Math.atan2(game.velocity[1], game.velocity[0]);
     game.navAngle = game.attitude;
+    game.spinRate = 0;
+    game.adcsActive = false;
     game.mode = "navigate";
     logEvent("Spacecraft separated from launch vehicle.");
     setStatus("Spacecraft separated. Navigate to adjust the orbit; switch to Orient to point an antenna.");
@@ -436,6 +549,10 @@
     return angle;
   }
 
+  function antennaAxisAngle() {
+    return wrapAngle(game.attitude + ANTENNA_AXIS_OFFSET_RAD);
+  }
+
   function linkForStation(station) {
     if (game.phase !== "orbit") {
       return { visible: false, margin: -Infinity, rangeKm: 0, pointingError: 180, pointed: false };
@@ -445,13 +562,13 @@
     const visible = dot(station.normal, line) > 0 && rangeKm > 0;
     const toStation = mul(line, -1);
     const targetAngle = Math.atan2(toStation[1], toStation[0]);
-    const pointingError = Math.abs(degrees(wrapAngle(targetAngle - game.attitude)));
+    const pointingError = Math.abs(degrees(wrapAngle(targetAngle - antennaAxisAngle())));
     const comps = componentStats();
     const beam = station.id === "tx" ? comps.rxBeamDeg : comps.txBeamDeg;
     const spacecraftGain = station.id === "tx" ? comps.rxGainDbi : comps.txGainDbi;
     const electronicSteering = station.id === "rx" && comps.txElectronicSteering;
-    const pointingSensitive = !electronicSteering && beam < 180;
-    const pointingLoss = electronicSteering || beam >= 180
+    const pointingSensitive = !electronicSteering && beam < 360;
+    const pointingLoss = electronicSteering || beam >= 360
       ? 0
       : Math.min(42, 12 * (pointingError / beam) ** 2);
     const frequencyGHz = station.id === "rx" ? comps.txFrequencyGHz : FREQUENCY_GHZ;
@@ -467,7 +584,7 @@
       pointingError,
       pointingSensitive,
       electronicSteering,
-      pointed: electronicSteering || beam >= 180 || pointingError < Math.max(10, beam * 0.45),
+      pointed: electronicSteering || beam >= 360 || pointingError < Math.max(10, beam * 0.45),
       receivedPower: txPower + groundGain + spacecraftGain - pointingLoss - fspl - SYSTEM_LOSS_DB
     };
   }
@@ -504,6 +621,7 @@
   }
 
   function updateAttitude(realDt) {
+    game.adcsActive = false;
     if (game.phase === "ready" || game.phase === "launch") {
       let steering = 0;
       if (heldKeys.has("ArrowUp") || heldKeys.has("ArrowRight")) steering += 1;
@@ -523,7 +641,7 @@
     if (!turn || game.battery <= 0) return;
     const change = turn * radians(115) * realDt;
     game.attitude = wrapAngle(game.attitude + change);
-    game.battery = Math.max(0, game.battery - Math.abs(degrees(change)) * 0.012);
+    game.adcsActive = true;
   }
 
   function spacecraftDryMass() {
@@ -551,9 +669,152 @@
     return { tx: linkForStation(txStation), rx: linkForStation(rxStation) };
   }
 
+  function solveKepler(meanAnomaly, eccentricity) {
+    let E = meanAnomaly;
+    for (let i = 0; i < 8; i += 1) {
+      const delta = (E - eccentricity * Math.sin(E) - meanAnomaly) / (1 - eccentricity * Math.cos(E));
+      E -= delta;
+      if (Math.abs(delta) < 1e-7) break;
+    }
+    return E;
+  }
+
+  function satellitePositionAt(sat, simSeconds) {
+    const meanAnomaly = sat.meanAnomaly0 + sat.meanMotion * (simSeconds - sat.launchTime);
+    const E = solveKepler(meanAnomaly, sat.eccentricity);
+    const xp = sat.semiMajorKm * (Math.cos(E) - sat.eccentricity);
+    const yp = sat.semiMajorKm * Math.sqrt(1 - sat.eccentricity ** 2) * Math.sin(E) * sat.direction;
+    const cosW = Math.cos(sat.argumentPerigee);
+    const sinW = Math.sin(sat.argumentPerigee);
+    return [xp * cosW - yp * sinW, xp * sinW + yp * cosW];
+  }
+
+  function satelliteLaunchInterval(simSeconds) {
+    return 45 + 700 * Math.exp(-Math.max(0, simSeconds) / 4000);
+  }
+
+  function randomSatelliteOrbit() {
+    const roll = Math.random();
+    let perigeeAlt;
+    let apogeeAlt;
+    if (roll < 0.34) {
+      // LEO: near-circular through mildly eccentric.
+      perigeeAlt = 220 + Math.random() ** 1.4 * 1100;
+      apogeeAlt = perigeeAlt + Math.random() ** 1.8 * (300 + perigeeAlt * 0.9);
+    } else if (roll < 0.5) {
+      // Elliptical LEO/MEO that cuts across several altitude shells.
+      perigeeAlt = 180 + Math.random() * 900;
+      apogeeAlt = perigeeAlt + 900 + Math.random() ** 1.3 * 9000;
+    } else if (roll < 0.68) {
+      // MEO: medium altitudes, circular through noticeably eccentric.
+      perigeeAlt = 2500 + Math.random() * 18000;
+      apogeeAlt = perigeeAlt + Math.random() ** 1.5 * (GEO_ALTITUDE_KM - perigeeAlt);
+    } else if (roll < 0.84) {
+      // GTO / high-eccentricity orbits with apogee up to GEO.
+      perigeeAlt = SATELLITE_MIN_PERIGEE_KM + Math.random() * 700;
+      apogeeAlt = 14000 + Math.random() * (GEO_ALTITUDE_KM - 14000);
+    } else {
+      // GEO belt and near-geostationary orbits.
+      perigeeAlt = 30000 + Math.random() * (GEO_ALTITUDE_KM - 30000);
+      apogeeAlt = perigeeAlt + Math.random() ** 2 * (GEO_ALTITUDE_KM - perigeeAlt);
+    }
+    perigeeAlt = Math.max(SATELLITE_MIN_PERIGEE_KM, perigeeAlt);
+    apogeeAlt = Math.min(GEO_ALTITUDE_KM, Math.max(perigeeAlt, apogeeAlt));
+    perigeeAlt = Math.min(perigeeAlt, apogeeAlt);
+    return { perigeeAlt, apogeeAlt };
+  }
+
+  function spawnOtherSatellite() {
+    const { perigeeAlt, apogeeAlt } = randomSatelliteOrbit();
+    const perigeeRadius = EARTH_RADIUS_KM + perigeeAlt;
+    const apogeeRadius = EARTH_RADIUS_KM + apogeeAlt;
+    const semiMajorKm = (perigeeRadius + apogeeRadius) / 2;
+    const eccentricity = (apogeeRadius - perigeeRadius) / (apogeeRadius + perigeeRadius);
+    const nameIndex = game.satelliteSequence % SATELLITE_NAMES.length;
+    const generation = Math.floor(game.satelliteSequence / SATELLITE_NAMES.length) + 1;
+    game.satelliteSequence += 1;
+    const sat = {
+      name: `${SATELLITE_NAMES[nameIndex]}-${generation}`,
+      semiMajorKm,
+      eccentricity,
+      argumentPerigee: Math.random() * Math.PI * 2,
+      meanAnomaly0: Math.random() * Math.PI * 2,
+      meanMotion: Math.sqrt(MU_EARTH / semiMajorKm ** 3),
+      direction: Math.random() < 0.22 ? -1 : 1,
+      launchTime: game.simSeconds,
+      perigeeAltKm: perigeeAlt,
+      apogeeAltKm: apogeeAlt,
+      position: [0, 0]
+    };
+    sat.position = satellitePositionAt(sat, game.simSeconds);
+    if (game.phase === "orbit" && magnitude(sub(sat.position, game.position)) < SATELLITE_COLLISION_RADIUS_KM * 3) {
+      // Avoid spawning a third-party satellite directly on top of the player's spacecraft.
+      sat.meanAnomaly0 = wrapAngle(sat.meanAnomaly0 + Math.PI);
+      sat.position = satellitePositionAt(sat, game.simSeconds);
+    }
+    if (game.satellites.length >= MAX_SATELLITES) game.satellites.shift();
+    game.satellites.push(sat);
+    logEvent(`Third-party launch: ${sat.name} in ${Math.round(perigeeAlt)} × ${Math.round(apogeeAlt)} km orbit.`);
+  }
+
+  function updateSatelliteLaunches() {
+    if (game.phase !== "launch" && game.phase !== "orbit") return;
+    let spawned = 0;
+    while (game.simSeconds >= game.nextSatelliteLaunchAt && spawned < 3) {
+      spawnOtherSatellite();
+      spawned += 1;
+      game.nextSatelliteLaunchAt += satelliteLaunchInterval(game.simSeconds);
+      if (game.nextSatelliteLaunchAt <= game.simSeconds) {
+        game.nextSatelliteLaunchAt = game.simSeconds + satelliteLaunchInterval(game.simSeconds);
+      }
+    }
+    if (game.nextSatelliteLaunchAt <= game.simSeconds) {
+      game.nextSatelliteLaunchAt = game.simSeconds + satelliteLaunchInterval(game.simSeconds);
+    }
+  }
+
+  function createExplosion(position) {
+    const colors = ["#fff0b8", "#ffc15e", "#ff7a3d", "#ffd88a"];
+    const particles = Array.from({ length: 34 }, (_, i) => ({
+      angle: (i / 34) * Math.PI * 2 + (Math.random() - 0.5) * 0.5,
+      speed: 20 + Math.random() * 95,
+      size: 1 + Math.random() * 2.6,
+      life: 0.55 + Math.random() * 0.95,
+      color: colors[i % colors.length]
+    }));
+    return { position: [...position], startTime: performance.now(), particles };
+  }
+
+  function triggerSatelliteCollision(sat) {
+    const collisionPosition = mul(add(game.position, sat.position), 0.5);
+    game.phase = "destroyed";
+    game.collisionName = sat.name;
+    game.satellites = game.satellites.filter((other) => other !== sat);
+    game.explosion = createExplosion(collisionPosition);
+    logEvent(`Collision with ${sat.name}. Spacecraft destroyed.`);
+  }
+
+  function updateOtherSatellites() {
+    for (const sat of game.satellites) {
+      sat.position = satellitePositionAt(sat, game.simSeconds);
+    }
+    if (game.phase !== "orbit") return false;
+    const radiusSq = SATELLITE_COLLISION_RADIUS_KM ** 2;
+    for (const sat of game.satellites) {
+      const dx = game.position[0] - sat.position[0];
+      const dy = game.position[1] - sat.position[1];
+      if (dx * dx + dy * dy <= radiusSq) {
+        triggerSatelliteCollision(sat);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function integrateSubstep(dt) {
     if (game.phase !== "launch" && game.phase !== "orbit") return;
     game.simSeconds += dt;
+    updateSatelliteLaunches();
     const radius = Math.max(magnitude(game.position), EARTH_RADIUS_KM);
     const radial = normalize(game.position);
     let acceleration = mul(game.position, -MU_EARTH / (radius ** 3));
@@ -581,22 +842,38 @@
         const thrustAcceleration = MANEUVER_ACCEL_KM_S2_AT_700KG * (700 / Math.max(craftMass, 300));
         acceleration = add(acceleration, mul(direction, thrustAcceleration));
         game.craftFuel = Math.max(0, game.craftFuel - MANEUVER_FUEL_FLOW_L_S * dt);
-        game.battery = Math.max(0, game.battery - 0.00018 * dt);
       }
     }
 
     const altitude = radius - EARTH_RADIUS_KM;
-    if (altitude < 150 && magnitude(game.velocity) > 0) {
-      const density = 1.225 * Math.exp(-Math.max(0, altitude) / 8.5);
-      const speedMs = magnitude(game.velocity) * 1000;
+    const atmosphereDepth = clamp(1 - Math.max(0, altitude) / ATMOSPHERE_TOP_KM, 0, 1);
+    game.atmosphereDepth = atmosphereDepth;
+    game.dragKmS2 = 0;
+    const speed = magnitude(game.velocity);
+    if (altitude < ATMOSPHERE_TOP_KM && speed > 0) {
+      // Atmospheric density rises linearly from zero at the top of the layer to max at the surface.
+      const density = ATMOSPHERE_SURFACE_DENSITY_KG_M3 * atmosphereDepth;
+      const speedMs = speed * 1000;
       const area = game.phase === "launch" ? 9 : 2;
-      const dragMs2 = Math.min(300, 0.5 * density * speedMs ** 2 * 1.2 * area / Math.max(craftMass, 1));
+      const dragMs2 = Math.min(MAX_DRAG_ACCEL_MS2, 0.5 * density * speedMs ** 2 * 1.2 * area / Math.max(craftMass, 1));
       const dragKmS2 = dragMs2 / 1000;
+      game.dragKmS2 = dragKmS2;
       acceleration = sub(acceleration, mul(normalize(game.velocity), dragKmS2));
+      if (game.phase === "orbit") {
+        const angularMomentumSign = Math.sign(game.position[0] * game.velocity[1] - game.position[1] * game.velocity[0]) || 1;
+        game.spinRate = clamp(
+          game.spinRate + angularMomentumSign * dragKmS2 * ATMOSPHERE_SPIN_GAIN * dt,
+          -ATMOSPHERE_MAX_SPIN_RAD_S,
+          ATMOSPHERE_MAX_SPIN_RAD_S
+        );
+      }
     }
 
     game.velocity = add(game.velocity, mul(acceleration, dt));
     game.position = add(game.position, mul(game.velocity, dt));
+    if (game.phase === "orbit" && game.spinRate) {
+      game.attitude = wrapAngle(game.attitude + game.spinRate * dt);
+    }
     const currentRadius = magnitude(game.position);
     if (currentRadius < EARTH_RADIUS_KM) {
       game.position = mul(normalize(game.position), EARTH_RADIUS_KM);
@@ -604,6 +881,10 @@
         game.phase = "crashed";
         logEvent("Spacecraft impacted Earth. Reset the flight to try again.");
       }
+    }
+    if (game.phase === "launch" || game.phase === "orbit") {
+      const collided = updateOtherSatellites();
+      if (collided) return;
     }
 
     game.sunDirection = currentSunDirection();
@@ -613,25 +894,33 @@
       const links = calculateLinks();
       game.tx = links.tx;
       game.rx = links.rx;
-      const antennaDirection = [Math.cos(game.attitude), Math.sin(game.attitude)];
-      const sunFacing = dot(antennaDirection, game.sunDirection) > Math.cos(radians(32));
+      const panelNormal = [Math.cos(antennaAxisAngle()), Math.sin(antennaAxisAngle())];
+      const sunFacing = dot(panelNormal, game.sunDirection) > Math.cos(radians(32));
       const panelOutput = components.solarRate;
       if (game.sunlit && sunFacing) {
         game.battery = Math.min(componentStats().batteryCapacity, game.battery + panelOutput * dt);
       }
 
-      const radioOn = game.battery > 0.05 && (
-        (links.tx.visible && links.tx.margin >= 0) ||
-        (links.rx.visible && links.rx.margin >= 0 && game.dataStored > 0)
-      );
-      const downlinkOn = links.rx.visible && links.rx.margin >= 0 && game.dataStored > 0;
-      if (radioOn) {
-        game.battery = Math.max(0, game.battery -
-          0.0007 * (downlinkOn ? components.txPowerDrawScale : 1) * dt);
-      }
-
       const txGood = game.battery > 0.05 && links.tx.visible && links.tx.margin >= 0;
       const rxGood = game.battery > 0.05 && links.rx.visible && links.rx.margin >= 0 && game.dataStored > 0;
+      const receivingData = txGood && game.dataStored < components.dataBufferMb - 1e-9;
+      const transmittingData = rxGood;
+
+      game.powerDrawW = POWER_WATTS.idle;
+      game.powerMode = "IDLE";
+      if (receivingData) {
+        game.powerDrawW = POWER_WATTS.receiving;
+        game.powerMode = "RX";
+      }
+      if (game.adcsActive && POWER_WATTS.orienting > game.powerDrawW) {
+        game.powerDrawW = POWER_WATTS.orienting;
+        game.powerMode = "ADCS";
+      }
+      if (transmittingData) {
+        game.powerDrawW = POWER_WATTS.transmitting;
+        game.powerMode = "TX";
+      }
+
       if (txGood) {
         const received = Math.min(components.dataBufferMb - game.dataStored, UPLINK_RATE_MB_S * dt);
         game.dataStored += received;
@@ -658,7 +947,13 @@
       if (!rxGood && game.lastRxContact) logEvent("RX contact lost.");
       game.lastTxContact = txGood;
       game.lastRxContact = rxGood;
+    } else if (game.phase === "launch") {
+      game.powerDrawW = POWER_WATTS.idle;
+      game.powerMode = "IDLE";
     }
+
+    // Convert watt draw to watt-hours per simulated second (1 Wh = 3600 W·s).
+    game.battery = Math.max(0, game.battery - (game.powerDrawW / 3600) * dt);
 
     if (game.phase === "launch" && game.launchFuel <= 0 && !game.burnoutLogged) {
       game.burnoutLogged = true;
@@ -672,7 +967,7 @@
     lastFrame = now;
     updateAttitude(realDt);
     if ((game.phase === "launch" && game.launchIgnited) || game.phase === "orbit") {
-      const simDt = realDt * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE);
+      const simDt = realDt * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE) * timestepMultiplier();
       const steps = Math.max(1, Math.ceil(simDt / 0.8));
       const step = simDt / steps;
       for (let i = 0; i < steps; i += 1) integrateSubstep(step);
@@ -707,6 +1002,10 @@
     }
     if (game.phase === "crashed") {
       setStatus("Mission ended on Earth's surface. Reset the flight to try another launch.");
+      return;
+    }
+    if (game.phase === "destroyed") {
+      setStatus(`COLLISION: spacecraft destroyed after hitting ${game.collisionName || "another satellite"}. Reset the flight to try again.`);
       return;
     }
 
@@ -762,15 +1061,23 @@
     const earthRadiusPx = EARTH_RADIUS_KM * scale;
 
     drawOrbitGuides(cx, cy, scale, earthRadiusPx);
+    drawAtmosphere(cx, cy, scale, earthRadiusPx);
     drawEarth(cx, cy, earthRadiusPx);
     drawSunMarker(game.sunDirection, cx, cy, earthRadiusPx);
     drawGroundStations(toScreen, scale);
     drawTrail(toScreen);
+    drawSatelliteTrajectories(toScreen);
+    drawOtherSatellites(toScreen, scale);
+    const orbitForecast = game.phase === "orbit" ? predictOrbitPath() : null;
+    drawFutureOrbit(toScreen, orbitForecast);
     drawLinkLines(toScreen);
     drawLaunchAim(toScreen, scale);
+    drawAntennaLobe(toScreen, scale);
     drawSpacecraft(toScreen, scale);
     drawThrustVector(toScreen, scale);
+    drawExplosion(toScreen);
     drawCanvasHud(cx, cy, earthRadiusPx, hudWidth);
+    drawCollisionWarning(orbitForecast, cx, cy, earthRadiusPx, hudWidth);
   }
 
   function drawStars() {
@@ -801,16 +1108,29 @@
     ctx.restore();
   }
 
-  function drawEarth(cx, cy, radius) {
-    const atmosphere = ctx.createRadialGradient(cx, cy, radius * 0.9, cx, cy, radius * 1.14);
-    atmosphere.addColorStop(0, "rgba(68, 161, 255, 0.24)");
-    atmosphere.addColorStop(0.55, "rgba(57, 138, 238, 0.11)");
-    atmosphere.addColorStop(1, "rgba(57, 138, 238, 0)");
-    ctx.fillStyle = atmosphere;
+  function drawAtmosphere(cx, cy, scale, earthRadiusPx) {
+    // Drawn thicker than the physical drag region: 1/5 of Earth's radius outside the surface.
+    const topRadius = earthRadiusPx * ATMOSPHERE_VISUAL_RADIUS_SCALE;
+    if (topRadius <= earthRadiusPx) return;
+    // Opacity/density increases linearly from the top of the layer down to Earth's surface.
+    const layer = ctx.createRadialGradient(cx, cy, earthRadiusPx, cx, cy, topRadius);
+    layer.addColorStop(0, "rgba(96, 186, 255, 0.58)");
+    layer.addColorStop(1, "rgba(72, 154, 245, 0)");
+    ctx.save();
+    ctx.fillStyle = layer;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.14, 0, Math.PI * 2);
+    ctx.arc(cx, cy, topRadius, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = "rgba(142, 204, 255, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, topRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
+  function drawEarth(cx, cy, radius) {
     const globe = ctx.createRadialGradient(cx - radius * 0.35, cy - radius * 0.42, radius * 0.08, cx, cy, radius);
     globe.addColorStop(0, "#4ea8e8");
     globe.addColorStop(0.55, "#1762a1");
@@ -903,6 +1223,236 @@
     ctx.restore();
   }
 
+  function predictOrbitPath() {
+    if (game.phase !== "orbit") return null;
+    const position = game.position;
+    const velocity = game.velocity;
+    const r = magnitude(position);
+    const speed = magnitude(velocity);
+    if (r <= 0 || speed <= 0) return null;
+
+    const specificEnergy = speed * speed / 2 - MU_EARTH / r;
+    if (specificEnergy >= 0) return { points: [], collision: false, period: Infinity, bound: false };
+
+    const semiMajor = -MU_EARTH / (2 * specificEnergy);
+    const period = 2 * Math.PI * Math.sqrt(semiMajor ** 3 / MU_EARTH);
+    const h = position[0] * velocity[1] - position[1] * velocity[0];
+    const ex = velocity[1] * h / MU_EARTH - position[0] / r;
+    const ey = -velocity[0] * h / MU_EARTH - position[1] / r;
+    const eccentricity = Math.hypot(ex, ey);
+    const collision = semiMajor * (1 - eccentricity) <= EARTH_RADIUS_KM;
+    const ecc = Math.min(eccentricity, 0.999999);
+
+    let px;
+    let py;
+    if (eccentricity > 1e-7) {
+      px = ex / eccentricity;
+      py = ey / eccentricity;
+    } else {
+      const rhat = normalize(position);
+      px = rhat[0];
+      py = rhat[1];
+    }
+    const qx = h >= 0 ? -py : py;
+    const qy = h >= 0 ? px : -px;
+    const nu0 = Math.atan2(
+      position[0] * qx + position[1] * qy,
+      position[0] * px + position[1] * py
+    );
+    const E0 = Math.atan2(Math.sqrt(1 - ecc * ecc) * Math.sin(nu0), ecc + Math.cos(nu0));
+    const M0 = E0 - ecc * Math.sin(E0);
+    const meanMotion = 2 * Math.PI / period;
+    const sqrtOneMinusE2 = Math.sqrt(1 - ecc * ecc);
+    const samples = 180;
+    const points = [];
+
+    for (let i = 0; i <= samples; i += 1) {
+      const t = period * i / samples;
+      const M = M0 + meanMotion * t;
+      let E = M;
+      for (let iter = 0; iter < 12; iter += 1) {
+        const delta = (E - ecc * Math.sin(E) - M) / (1 - ecc * Math.cos(E));
+        E -= delta;
+        if (Math.abs(delta) < 1e-8) break;
+      }
+      const xp = semiMajor * (Math.cos(E) - ecc);
+      const yp = semiMajor * sqrtOneMinusE2 * Math.sin(E);
+      points.push([xp * px + yp * qx, xp * py + yp * qy]);
+    }
+    return { points, collision, period, bound: true };
+  }
+
+  function drawFutureOrbit(toScreen, forecast) {
+    if (!forecast || forecast.points.length < 2) return;
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 170);
+    ctx.save();
+    ctx.strokeStyle = forecast.collision
+      ? `rgba(255, 92, 108, ${0.62 + 0.25 * pulse})`
+      : "rgba(126, 214, 255, 0.55)";
+    ctx.lineWidth = forecast.collision ? 1.8 : 1.4;
+    ctx.setLineDash(forecast.collision ? [6, 4] : [5, 6]);
+    ctx.lineDashOffset = -((performance.now() / 55) % 11);
+    ctx.beginPath();
+    forecast.points.forEach((point, index) => {
+      const [x, y] = toScreen(point);
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    if (forecast.collision) {
+      let closest = forecast.points[0];
+      let closestRadius = Infinity;
+      for (const point of forecast.points) {
+        const pointRadius = magnitude(point);
+        if (pointRadius < closestRadius) {
+          closestRadius = pointRadius;
+          closest = point;
+        }
+      }
+      const [mx, my] = toScreen(closest);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(255, 120, 132, ${0.55 + 0.45 * pulse})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(mx, my, 5 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - 4, my - 4);
+      ctx.lineTo(mx + 4, my + 4);
+      ctx.moveTo(mx + 4, my - 4);
+      ctx.lineTo(mx - 4, my + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCollisionWarning(forecast, cx, cy, earthRadiusPx, hudWidth) {
+    if (!forecast || !forecast.collision) return;
+    const compact = width < 520;
+    const fontSize = compact ? 12 : 16;
+    const text = "COLLISION DETECTED";
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 150);
+    const boxHeight = compact ? 28 : 34;
+    const minX = 10 + hudWidth + 8;
+    const availableWidth = Math.max(80, width - minX - 8);
+    ctx.save();
+    ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+    const boxWidth = Math.min(availableWidth, ctx.measureText(text).width + (compact ? 22 : 34));
+    const boxX = clamp(cx - boxWidth / 2, minX, Math.max(minX, width - boxWidth - 8));
+    const boxY = clamp(cy + earthRadiusPx + (compact ? 14 : 24), 12, height - boxHeight - 10);
+    ctx.globalAlpha = 0.35 + 0.65 * pulse;
+    ctx.fillStyle = "rgba(88, 10, 20, 0.9)";
+    ctx.strokeStyle = "rgba(255, 96, 112, 0.95)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffe3e6";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, boxX + boxWidth / 2, boxY + boxHeight / 2, boxWidth - 10);
+    ctx.restore();
+  }
+
+  function satelliteTrajectoryFraction(sat) {
+    const level = upgrades.collision;
+    if (level <= 0) return 0;
+    const highOrbit = sat.perigeeAltKm > 1000;
+    if (level === 1) return highOrbit ? 1 / 12 : 0;
+    if (level === 2) return highOrbit ? 1 / 4 : 1 / 12;
+    return 1;
+  }
+
+  function drawSatelliteTrajectories(toScreen) {
+    if (upgrades.collision <= 0 || !game.satellites.length) return;
+    ctx.save();
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(255, 190, 112, 0.42)";
+    for (const sat of game.satellites) {
+      const fraction = satelliteTrajectoryFraction(sat);
+      if (fraction <= 0) continue;
+      const duration = (Math.PI * 2 / sat.meanMotion) * fraction;
+      const segments = fraction >= 1 ? 72 : fraction >= 0.25 ? 36 : 18;
+      ctx.beginPath();
+      for (let i = 0; i <= segments; i += 1) {
+        const point = satellitePositionAt(sat, game.simSeconds + duration * (i / segments));
+        const [x, y] = toScreen(point);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawOtherSatellites(toScreen, scale) {
+    if (!game.satellites.length) return;
+    const size = clamp(1.8 + scale * 45, 2.4, 4.2);
+    ctx.save();
+    for (const sat of game.satellites) {
+      if (!sat.position) continue;
+      const [x, y] = toScreen(sat.position);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "rgba(255, 186, 104, 0.95)";
+      ctx.strokeStyle = "rgba(255, 223, 166, 0.8)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.lineTo(size, 0);
+      ctx.lineTo(0, size);
+      ctx.lineTo(-size, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawExplosion(toScreen) {
+    if (!game.explosion) return;
+    const elapsed = (performance.now() - game.explosion.startTime) / 1000;
+    if (elapsed > 2.6) return;
+    const [x, y] = toScreen(game.explosion.position);
+    ctx.save();
+    const flash = Math.max(0, 1 - elapsed / 0.5);
+    if (flash > 0) {
+      const radius = 8 + elapsed * 55;
+      const glow = ctx.createRadialGradient(x, y, 1, x, y, radius);
+      glow.addColorStop(0, `rgba(255, 250, 220, ${0.95 * flash})`);
+      glow.addColorStop(0.35, `rgba(255, 177, 74, ${0.75 * flash})`);
+      glow.addColorStop(1, "rgba(255, 90, 40, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const ringAlpha = Math.max(0, 1 - elapsed / 1.0);
+    if (ringAlpha > 0) {
+      ctx.strokeStyle = `rgba(255, 196, 120, ${0.75 * ringAlpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 6 + elapsed * 75, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const particle of game.explosion.particles) {
+      if (elapsed >= particle.life) continue;
+      const alpha = 1 - elapsed / particle.life;
+      const px = x + Math.cos(particle.angle) * particle.speed * elapsed;
+      const py = y + Math.sin(particle.angle) * particle.speed * elapsed + 24 * elapsed * elapsed;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(px, py, particle.size * (0.6 + 0.4 * alpha), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawLinkLines(toScreen) {
     if (game.phase !== "orbit") return;
     const links = game.tx && game.rx ? game : { ...game, ...calculateLinks() };
@@ -987,8 +1537,84 @@
     ctx.restore();
   }
 
+  function drawAntennaLobe(toScreen, scale) {
+    if (game.phase !== "orbit") return;
+    const comps = componentStats();
+    const beamDeg = approximateBeamwidthDeg(comps.txGainDbi);
+    const [x, y] = toScreen(game.position);
+    const craftSize = clamp(6 + Math.log2(Math.max(1, scale * 1200)), 6, 13);
+    const length = Math.max(46, EARTH_RADIUS_KM * scale * 0.42) + craftSize;
+    const color = "120, 220, 255";
+    const axisAngle = antennaAxisAngle();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-axisAngle);
+
+    if (beamDeg >= 359) {
+      const radius = Math.max(24, craftSize * 2.8);
+      const halo = ctx.createRadialGradient(0, 0, craftSize * 0.4, 0, 0, radius);
+      halo.addColorStop(0, `rgba(${color}, 0.3)`);
+      halo.addColorStop(1, `rgba(${color}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${color}, 0.52)`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const half = radians(beamDeg) / 2;
+      const lobe = ctx.createLinearGradient(craftSize, 0, length, 0);
+      lobe.addColorStop(0, `rgba(${color}, 0.34)`);
+      lobe.addColorStop(1, `rgba(${color}, 0.03)`);
+      ctx.fillStyle = lobe;
+      ctx.beginPath();
+      ctx.moveTo(craftSize * 0.6, 0);
+      ctx.arc(0, 0, length, -half, half);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${color}, 0.72)`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(craftSize * 0.6, 0);
+      ctx.lineTo(Math.cos(-half) * length, Math.sin(-half) * length);
+      ctx.moveTo(craftSize * 0.6, 0);
+      ctx.lineTo(Math.cos(half) * length, Math.sin(half) * length);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(${color}, 0.4)`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, length, -half, half);
+      ctx.stroke();
+      ctx.setLineDash([2, 5]);
+      ctx.strokeStyle = `rgba(214, 244, 255, 0.38)`;
+      ctx.beginPath();
+      ctx.moveTo(craftSize, 0);
+      ctx.lineTo(length + 6, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const labelDir = [Math.cos(axisAngle), -Math.sin(axisAngle)];
+    const labelRadius = beamDeg >= 359 ? Math.max(24, craftSize * 2.8) : length;
+    const labelText = beamDeg >= 359 ? "OMNI · 3 dB" : beamDeg >= 180 ? "HEMI · 3 dB" : `3 dB · ${Math.round(beamDeg)}°`;
+    canvasLabel(
+      labelText,
+      x + labelDir[0] * (labelRadius + 8),
+      y + labelDir[1] * (labelRadius + 8),
+      "rgba(165, 232, 255, 0.9)",
+      9
+    );
+  }
+
   function drawSpacecraft(toScreen, scale) {
-    if (game.phase === "ready" || game.phase === "crashed") return;
+    if (game.phase === "ready" || game.phase === "crashed" || game.phase === "destroyed") return;
     const [x, y] = toScreen(game.position);
     const worldAngle = game.phase === "launch"
       ? (() => {
@@ -1031,8 +1657,8 @@
       ctx.strokeStyle = "#fff3c9";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(size * 0.9, 0);
-      ctx.lineTo(size * 2.5, 0);
+      ctx.moveTo(0, -size * 0.9);
+      ctx.lineTo(0, -size * 2.5);
       ctx.stroke();
     }
     ctx.restore();
@@ -1102,8 +1728,15 @@
     ctx.fillText(game.phase.toUpperCase(), panelX + panelWidth - 8, y);
     y += lineHeight + 2;
 
-    hudLine("ALTITUDE", `${Math.max(0, magnitude(game.position) - EARTH_RADIUS_KM).toFixed(0)} km`);
+    const altitudeKm = Math.max(0, magnitude(game.position) - EARTH_RADIUS_KM);
+    const atmosphereDepth = clamp(1 - altitudeKm / ATMOSPHERE_TOP_KM, 0, 1);
+    const spinDegS = Math.abs(game.spinRate) * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE) * timestepMultiplier() * 180 / Math.PI;
+    hudLine("ALTITUDE", `${altitudeKm.toFixed(0)} km`);
     hudLine("SPEED", `${magnitude(game.velocity).toFixed(2)} km/s`);
+    hudLine("ATMOSPHERE", atmosphereDepth > 0 ? `DRAG ${Math.round(atmosphereDepth * 100)}%` : "VACUUM", atmosphereDepth > 0 ? "#8bd3ff" : "#8f9bb0");
+    hudLine("SPIN", `${spinDegS.toFixed(0)}°/s`);
+    hudLine("POWER", `${game.powerDrawW} W · ${game.powerMode}`, "#ffcf8a");
+    hudLine("SATELLITES", `${game.satellites.length} tracked`, "#ffcf8a");
     hudLine("MASS", `${Math.round(totalVehicleMassKg()).toLocaleString()} kg`);
     hudLine("BUS", `${upgrades.bus + 1} · ${BUS_TIERS[upgrades.bus].tier}`);
     hudLine("FUNDS", formatUsd(career.fundsUsd), "#ffe2a8");
@@ -1111,7 +1744,7 @@
 
     meter("LV FUEL", game.phase === "orbit" ? "STAGED" : `${Math.round(launchFuel / 1000)}k kg`, launchFuel / launchFuelMax, "#e29a5b");
     meter("PROPELLANT", `${game.craftFuel.toFixed(2)} / ${stats.fuelCapacityL} L`, game.craftFuel / stats.fuelCapacityL, "#6fadd8");
-    meter("BATTERY", `${game.battery.toFixed(0)} / ${stats.batteryCapacity}`, game.battery / stats.batteryCapacity, "#78d1a2");
+    meter("BATTERY", `${game.battery.toFixed(0)} / ${stats.batteryCapacity} Wh`, game.battery / stats.batteryCapacity, "#78d1a2");
     meter("SCIENCE DATA", `${game.dataStored.toFixed(1)} / ${stats.dataBufferMb} MB`, game.dataStored / stats.dataBufferMb, "#85b8f1");
 
     const linkLine = (name, link) => {
@@ -1145,7 +1778,7 @@
         : game.phase === "orbit"
           ? compact
             ? game.mode === "orient" ? "ORIENT · SPACE THRUST" : "360° AIM · SPACE THRUST"
-            : game.mode === "orient" ? "ORIENT · SPACE THRUSTS ALONG ATTITUDE" : "ARROWS AIM 360° · SPACE FIRES"
+            : game.mode === "orient" ? "ORIENT · SPACE THRUSTS ALONG ATTITUDE" : "ARROWS AIM 360° · SPACE Thrusts"
           : "FLIGHT ENDED";
     const promptFont = compact ? 9 : Math.max(11, Math.min(15, width * 0.02));
     ctx.font = `900 ${promptFont}px system-ui, sans-serif`;
@@ -1197,6 +1830,7 @@
     document.querySelector("#upgrade-lock").textContent = game.phase === "ready" ? "Available before launch" : "Reset flight to upgrade";
     renderBusProgression();
     renderAntennaProgression();
+    renderBatteryProgression();
     renderFuelProgression();
     renderUpgrades();
   }
@@ -1361,7 +1995,7 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Tier 1 Omni is included with the starter spacecraft. Beam behavior follows the supplied descriptions; unspecified gain, beamwidth, power-draw, and rate values are gameplay assumptions. Link budgets are illustrative.";
+    note.textContent = "Tier 1 Hemispherical is included with the starter spacecraft. Beam behavior follows the supplied descriptions; unspecified gain, beamwidth, power-draw, and rate values are gameplay assumptions. Link budgets are illustrative.";
     container.append(note);
   }
 
@@ -1376,6 +2010,92 @@
     game.battery = stats.batteryCapacity;
     logEvent(`Antenna upgraded to Tier ${upgrades.antenna + 1}: ${nextAntenna.type}.`);
     setStatus(`Antenna upgraded to ${nextAntenna.model}.`);
+    refreshUI();
+  }
+
+  function renderBatteryProgression() {
+    const container = document.querySelector("#battery-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.battery}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "Battery progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table battery-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>Battery Pack (company)</th><th>Chemistry &amp; capacity</th>
+        <th>Gameplay feel (eclipse, discharge &amp; mass)</th><th>Est. cost (USD)</th><th>Progression</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    BATTERY_TIERS.forEach((battery, index) => {
+      const row = document.createElement("tr");
+      const isCurrent = index === upgrades.battery;
+      const isNext = index === upgrades.battery + 1;
+      if (isCurrent) row.className = "bus-tier-current";
+      if (isNext) row.className = "bus-tier-next";
+
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${battery.tier}`;
+      const batteryCell = document.createElement("td");
+      batteryCell.textContent = battery.model;
+      const company = document.createElement("span");
+      company.textContent = battery.company;
+      batteryCell.append(company);
+      const capacity = document.createElement("td");
+      capacity.textContent = battery.capacity;
+      const feel = document.createElement("td");
+      feel.textContent = battery.feel;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(battery.cost);
+      const progression = document.createElement("td");
+      if (isCurrent) {
+        progression.textContent = "Installed";
+        const badge = document.createElement("span");
+        badge.className = "bus-tier-state";
+        badge.textContent = "Current";
+        progression.append(badge);
+      } else if (isNext) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "bus-upgrade-button";
+        button.textContent = `Upgrade · ${formatUsd(battery.cost)}`;
+        button.disabled = game.phase !== "ready" || career.fundsUsd < battery.cost;
+        button.addEventListener("click", buyBattery);
+        progression.append(button);
+      } else {
+        progression.textContent = "Locked";
+      }
+      [tier, batteryCell, capacity, feel, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 is included with the starter spacecraft. Tiers 4–5 use approximate multi-kWh gameplay capacity and mass figures because only class-level values were provided. Battery capacity is tracked in watt-hour-equivalent gameplay units.";
+    container.append(note);
+  }
+
+  function buyBattery() {
+    if (game.phase !== "ready" || upgrades.battery >= BATTERY_TIERS.length - 1) return;
+    const nextBattery = BATTERY_TIERS[upgrades.battery + 1];
+    if (career.fundsUsd < nextBattery.cost) return;
+    career.fundsUsd -= nextBattery.cost;
+    upgrades.battery += 1;
+    const stats = componentStats();
+    game.craftFuel = stats.fuelCapacityL;
+    game.battery = stats.batteryCapacity;
+    logEvent(`Battery upgraded to Tier ${upgrades.battery + 1}: ${nextBattery.model}.`);
+    setStatus(`Battery upgraded to ${nextBattery.model}.`);
     refreshUI();
   }
 
@@ -1492,8 +2212,15 @@
 
   function upgradeEffect(key) {
     const stats = componentStats();
-    if (key === "battery") return `${stats.batteryCapacity} energy`;
     if (key === "solar") return `${(stats.solarRate * 1000).toFixed(1)} recharge`;
+    if (key === "collision") {
+      return [
+        "No satellite tracking",
+        ">1000 km · short tracks",
+        ">1000 km · medium / ≤1000 km · short",
+        "All satellites · full-period tracks"
+      ][upgrades.collision];
+    }
     return launchVehicle().name;
   }
 
@@ -1560,6 +2287,29 @@
   separateButton.addEventListener("click", separateVehicle);
   modeButton.addEventListener("click", toggleMode);
   document.querySelector("#reset-flight-btn").addEventListener("click", resetFlight);
+
+  const timestepUpButton = document.querySelector("#timestep-up");
+  const timestepDownButton = document.querySelector("#timestep-down");
+  const timestepValueEl = document.querySelector("#timestep-value");
+  const updateTimestepUI = () => {
+    const multiplier = timestepMultiplier();
+    timestepValueEl.textContent = multiplier >= 1 ? `×${multiplier}` : `×1/${Math.round(1 / multiplier)}`;
+    timestepUpButton.disabled = timestepExponent >= MAX_TIMESTEP_EXPONENT;
+    timestepDownButton.disabled = timestepExponent <= MIN_TIMESTEP_EXPONENT;
+  };
+  timestepUpButton.addEventListener("click", (event) => {
+    if (timestepExponent >= MAX_TIMESTEP_EXPONENT) return;
+    timestepExponent += 1;
+    updateTimestepUI();
+    event.currentTarget.blur();
+  });
+  timestepDownButton.addEventListener("click", (event) => {
+    if (timestepExponent <= MIN_TIMESTEP_EXPONENT) return;
+    timestepExponent -= 1;
+    updateTimestepUI();
+    event.currentTarget.blur();
+  });
+  updateTimestepUI();
 
   const thrustButton = document.querySelector("#thrust-btn");
   const setTouchThrust = (active, event) => {

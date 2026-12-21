@@ -86,6 +86,66 @@
   touch-action: none;
 }
 
+.timestep-control {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  color: #dce8fa;
+  background: rgba(5, 11, 23, 0.88);
+  border: 1px solid rgba(162, 187, 225, 0.36);
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.timestep-label {
+  color: #91a6c5;
+}
+
+.timestep-value {
+  min-width: 34px;
+  color: #f4d18c;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-align: center;
+  text-transform: none;
+}
+
+.timestep-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  color: #dce8fa;
+  background: rgba(34, 58, 92, 0.85);
+  border: 1px solid rgba(143, 183, 232, 0.5);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.timestep-btn:hover:not(:disabled) {
+  color: #fff;
+  background: #2f6f9c;
+  border-color: #6db8e8;
+}
+
+.timestep-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .screen-legend {
   position: absolute;
   right: 12px;
@@ -718,6 +778,18 @@ kbd {
 
   .upgrade-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .timestep-control {
+    left: auto;
+    right: 10px;
+    transform: none;
+  }
+
+  .screen-legend {
+    top: 48px;
   }
 }
 

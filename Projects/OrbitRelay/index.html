@@ -51,6 +51,12 @@
           <div class="game-main">
             <div class="game-screen panel">
               <canvas id="orbit-canvas" aria-label="Earth-centered view of a launch vehicle and spacecraft, with TX and RX ground stations"></canvas>
+              <div class="timestep-control" role="group" aria-label="Simulation timestep">
+                <span class="timestep-label">Timestep</span>
+                <button type="button" class="timestep-btn" id="timestep-down" aria-label="Decrease timestep">▼</button>
+                <span class="timestep-value" id="timestep-value" aria-live="polite">×1</span>
+                <button type="button" class="timestep-btn" id="timestep-up" aria-label="Increase timestep">▲</button>
+              </div>
               <div class="screen-legend" aria-hidden="true">
                 <span><i class="legend-dot tx"></i> TX station</span>
                 <span><i class="legend-dot rx"></i> RX station</span>
@@ -100,6 +106,7 @@
               </div>
               <div class="bus-progression" id="bus-progression"></div>
               <div class="bus-progression" id="antenna-progression"></div>
+              <div class="bus-progression" id="battery-progression"></div>
               <div class="bus-progression" id="fuel-progression"></div>
               <div class="upgrade-grid" id="upgrade-grid"></div>
             </section>
