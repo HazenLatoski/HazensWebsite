@@ -39,7 +39,7 @@
   const SYSTEM_LOSS_DB = 2.5;
   const UPLINK_RATE_MB_S = 0.012;
   const DOWNLINK_RATE_MB_S = 0.025;
-  const DATA_PACKAGE_REWARD_USD = 500000;
+  const DATA_PACKAGE_REWARD_USD = 5000;
 
   const LAUNCH_VEHICLES = [
     { name: "Kestrel", thrustN: 3.0e6, dryMassKg: 8000, propellantKg: 55000, isp: 440, payloadKg: 2000 },
