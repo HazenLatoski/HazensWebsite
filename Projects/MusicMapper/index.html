@@ -558,6 +558,61 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: var(--accent);
     }
+
+    /* Fullscreen Orbital System View (opened by clicking an unlocked single-genre star) */
+    #orbitOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      display: none;
+      background: radial-gradient(circle at 50% 50%, rgba(12, 16, 28, 0.96), #000000 80%);
+    }
+    #orbitOverlay.open {
+      display: block;
+    }
+    #orbitCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    #orbitHeader {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 36;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    #orbitTitle {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    #orbitSub {
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+    #orbitCloseBtn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    #orbitCloseBtn:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
   </style>
 </head>
 <body>
@@ -659,6 +714,18 @@
     </div>
   </div>
 
+  <!-- Orbital Planet System Overlay (only shown when clicking an unlocked single-genre star) -->
+  <div id="orbitOverlay">
+    <canvas id="orbitCanvas"></canvas>
+    <div id="orbitHeader" class="hud-card">
+      <div>
+        <div id="orbitTitle">ORBITAL SYSTEM</div>
+        <div id="orbitSub">Similar-score songs orbit this star · Click a planet to guess</div>
+      </div>
+      <button id="orbitCloseBtn" type="button">← BACK TO 3D</button>
+    </div>
+  </div>
+
   <script>
     (function () {
       'use strict';
@@ -699,6 +766,13 @@
       const bridgeCloseBtn = document.getElementById('bridgeCloseBtn');
       const bridgePct = document.getElementById('bridgePct');
 
+      const orbitOverlay = document.getElementById('orbitOverlay');
+      const orbitCanvas = document.getElementById('orbitCanvas');
+      const oCtx = orbitCanvas.getContext('2d');
+      const orbitTitle = document.getElementById('orbitTitle');
+      const orbitSub = document.getElementById('orbitSub');
+      const orbitCloseBtn = document.getElementById('orbitCloseBtn');
+
       let W = window.innerWidth;
       let H = window.innerHeight;
       function resize() {
@@ -711,6 +785,9 @@
         bridgeCanvas.width = Math.floor(W * dpr);
         bridgeCanvas.height = Math.floor(H * dpr);
         bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        orbitCanvas.width = Math.floor(W * dpr);
+        orbitCanvas.height = Math.floor(H * dpr);
+        oCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       window.addEventListener('resize', resize);
       resize();
@@ -965,9 +1042,75 @@
         { title: 'LV Sandals', artist: 'EsDeeKid', genre: 'Rap', reach: 26, conv: 28, energy: 78, mood: 52 }
       ];
 
-      const orbs = RAW_SONGS.map((s, idx) => ({
+      // Programmatically add 100 more songs per genre (1,200 additional tracks)
+      const GENRE_ARTIST_POOL = {
+        Classical: ['Ludovico Einaudi', 'Olafur Arnalds', 'Nils Frahm', 'Philip Glass', 'Ryuichi Sakamoto', 'Yann Tiersen', 'Johannes Brahms', 'Franz Schubert', 'Clara Schumann', 'Hans Zimmer'],
+        House: ['Kaytranada', 'Peggy Gou', 'Fred again..', 'Four Tet', 'Bicep', 'Kerri Chandler', 'Frankie Knuckles', 'Honey Dijon', 'Jamie xx', 'Gorgon City'],
+        EDM: ['Flume', 'Odesza', 'Madeon', 'Illenium', 'San Holo', 'Rufus Du Sol', 'Kygo', 'Martin Garrix', 'Calvin Harris', 'Subtronics'],
+        Jazz: ['Chet Baker', 'Herbie Hancock', 'Stan Getz', 'Kamasi Washington', 'Robert Glasper', 'Billie Holiday', 'Wes Montgomery', 'Sonny Rollins', 'Ahmad Jamal', 'Esperanza Spalding'],
+        Metal: ['Deftones', 'Gojira', 'Tool', 'Mastodon', 'Slipknot', 'Pantera', 'Opeth', 'Lamb of God', 'Bring Me The Horizon', 'Spiritbox'],
+        'R&B': ['SZA', 'Summer Walker', 'Brent Faiyaz', 'Kehlani', 'H.E.R.', 'Anderson .Paak', 'Snoh Aalegra', 'Erykah Badu', 'D’Angelo', 'Alicia Keys'],
+        Country: ['Zach Bryan', 'Kacey Musgraves', 'Tyler Childers', 'Sturgill Simpson', 'Morgan Wallen', 'Lainey Wilson', 'Willie Nelson', 'Patsy Cline', 'Eric Church', 'Chris Stapleton'],
+        Rock: ['Arctic Monkeys', 'Tame Impala', 'Foo Fighters', 'The Strokes', 'Paramore', 'Green Day', 'Red Hot Chili Peppers', 'Pearl Jam', 'Fontaines D.C.', 'Turnstile'],
+        Folk: ['Noah Kahan', 'Phoebe Bridgers', 'Adrianne Lenker', 'Fleet Foxes', 'Iron & Wine', 'Gregory Alan Isakov', 'Joni Mitchell', 'Elliot Smith', 'Hozier', 'Mt. Joy'],
+        Pop: ['Sabrina Carpenter', 'Chappell Roan', 'Charli xcx', 'Olivia Rodrigo', 'Dua Lipa', 'Lorde', 'SZA', 'Ariana Grande', 'Bruno Mars', 'Rihanna'],
+        'Hip-Hop': ['Tyler, The Creator', 'J. Cole', 'Travis Scott', 'Kid Cudi', 'A$AP Rocky', 'MF DOOM', 'Danny Brown', 'Pusha T', 'Smino', 'Vince Staples'],
+        Rap: ['Future', 'Playboi Carti', '21 Savage', 'Metro Boomin', 'Lil Uzi Vert', 'Denzel Curry', 'JID', 'Baby Keem', 'Gunna', 'Don Toliver']
+      };
+      const GENRE_WORD_A = ['Midnight', 'Silver', 'Golden', 'Velvet', 'Broken', 'Neon', 'Quiet', 'Electric', 'Fading', 'Distant', 'Hollow', 'Paper', 'Glass', 'Echo', 'Wild', 'Static', 'Amber', 'Crimson', 'Solar', 'Astral'];
+      const GENRE_WORD_B = ['Horizon', 'Dreams', 'Drift', 'Memory', 'Signal', 'Pulse', 'Shadows', 'Rain', 'Waves', 'Lights', 'Lines', 'Hours', 'Roads', 'Skies', 'Hearts', 'Voices', 'Tides', 'Rooms', 'Steps', 'Stars'];
+
+      // Deterministic pseudo-random generator for reproducible catalog expansion
+      let seed = 54321;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      for (const genre of GENRE_NAMES) {
+        const artists = GENRE_ARTIST_POOL[genre];
+        for (let i = 0; i < 100; i++) {
+          const w1 = GENRE_WORD_A[i % GENRE_WORD_A.length];
+          const w2 = GENRE_WORD_B[Math.floor(i / GENRE_WORD_A.length) * 3 % GENRE_WORD_B.length + (i % 5) % GENRE_WORD_B.length] || GENRE_WORD_B[i % GENRE_WORD_B.length];
+          const numSuffix = i >= 20 ? ` Pt. ${Math.floor(i / 20) + 1}` : '';
+          RAW_SONGS.push({
+            title: `${w1} ${w2}${numSuffix}`,
+            artist: artists[i % artists.length],
+            genre,
+            reach: Math.round(10 + rand() * 88),
+            conv: Math.round(10 + rand() * 88),
+            energy: Math.round(8 + rand() * 90),
+            mood: Math.round(6 + rand() * 92)
+          });
+        }
+      }
+
+      // Full catalog kept off-scene for orbital planet matching (planets never show in main 3D view)
+      const ALL_CATALOG_SONGS = RAW_SONGS.map((s, idx) => ({
         ...s,
         id: idx,
+        rgb: moodToRGB(s.mood),
+        revealed: false
+      }));
+
+      // On site load, randomly pick only 20% of songs per genre for the main 3D view
+      const LOADED_SONGS = [];
+      for (const genre of GENRE_NAMES) {
+        const group = ALL_CATALOG_SONGS.filter((s) => s.genre === genre);
+        for (let i = group.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = group[i];
+          group[i] = group[j];
+          group[j] = tmp;
+        }
+        const keepCount = Math.max(1, Math.round(group.length * 0.2));
+        for (let i = 0; i < keepCount; i++) {
+          LOADED_SONGS.push(group[i]);
+        }
+      }
+
+      const orbs = LOADED_SONGS.map((s, idx) => ({
+        ...s,
         x: mapCoord(s.reach),
         y: GENRE_Y[s.genre] + ((idx % 3) - 1) * 3,
         z: -mapCoord(s.conv),
@@ -1441,11 +1584,140 @@
         if (hit) {
           if (hit.isBlackHole && hit.secondaryGenre) {
             openBridgeView(hit);
+          } else if (hit.revealed && !hit.secondaryGenre) {
+            openOrbitView(hit);
           } else {
             openGuessPanel(hit);
           }
         } else {
           moveForwardStep();
+        }
+      }
+
+      // Orbital Planet System View (planets of similar song scores orbit an unlocked single-genre star)
+      let activeOrbitStar = null;
+      let orbitPlanets = [];
+
+      function buildOrbitPlanets(star) {
+        const candidates = ALL_CATALOG_SONGS.filter(
+          (s) => s.genre === star.genre && s.id !== star.id
+        );
+        candidates.sort((a, b) => {
+          const da = Math.hypot(a.reach - star.reach, a.conv - star.conv, a.energy - star.energy, a.mood - star.mood);
+          const db = Math.hypot(b.reach - star.reach, b.conv - star.conv, b.energy - star.energy, b.mood - star.mood);
+          return da - db;
+        });
+        const top = candidates.slice(0, 7);
+        const minR = Math.min(W, H) * 0.14;
+        const stepR = Math.min(W, H) * 0.052;
+        return top.map((s, i) => ({
+          ...s,
+          orbitR: minR + i * stepR,
+          angle: (i / top.length) * Math.PI * 2 + Math.random() * 0.4,
+          speed: (0.28 / (1 + i * 0.25)) * (i % 2 === 0 ? 1 : -1),
+          planetR: 8 + (s.energy / 100) * 10,
+          sx: 0,
+          sy: 0
+        }));
+      }
+
+      function openOrbitView(star) {
+        activeOrbitStar = star;
+        orbitPlanets = buildOrbitPlanets(star);
+        orbitTitle.textContent = `${star.title.toUpperCase()} — ${star.genre.toUpperCase()} SYSTEM`;
+        orbitSub.textContent = 'Similar-score songs orbit this star · Click a planet to guess';
+        orbitOverlay.classList.add('open');
+        closeGuessPanel();
+      }
+
+      function closeOrbitView() {
+        orbitOverlay.classList.remove('open');
+        activeOrbitStar = null;
+        orbitPlanets = [];
+        closeGuessPanel();
+      }
+      orbitCloseBtn.addEventListener('click', closeOrbitView);
+
+      orbitCanvas.addEventListener('click', (e) => {
+        if (!activeOrbitStar) return;
+        const cx = e.clientX;
+        const cy = e.clientY;
+        let hit = null;
+        let best = Infinity;
+        for (const p of orbitPlanets) {
+          const d = Math.hypot(cx - p.sx, cy - p.sy);
+          if (d <= Math.max(20, p.planetR * 1.6) && d < best) {
+            best = d;
+            hit = p;
+          }
+        }
+        if (hit) {
+          openGuessPanel(hit);
+        }
+      });
+
+      function drawOrbitView(tSec) {
+        if (!activeOrbitStar) return;
+        oCtx.clearRect(0, 0, W, H);
+        const cx = W * 0.5;
+        const cy = H * 0.52;
+
+        // Orbit rings
+        for (const p of orbitPlanets) {
+          oCtx.save();
+          oCtx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+          oCtx.lineWidth = 1;
+          oCtx.setLineDash([4, 6]);
+          oCtx.beginPath();
+          oCtx.arc(cx, cy, p.orbitR, 0, Math.PI * 2);
+          oCtx.stroke();
+          oCtx.restore();
+        }
+
+        // Central unlocked star
+        const sr = 28;
+        const sg = oCtx.createRadialGradient(cx, cy, 0, cx, cy, sr * 2.8);
+        sg.addColorStop(0, 'rgba(255,255,255,0.95)');
+        sg.addColorStop(0.25, `rgba(${activeOrbitStar.rgb[0]},${activeOrbitStar.rgb[1]},${activeOrbitStar.rgb[2]},0.85)`);
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        oCtx.fillStyle = sg;
+        oCtx.beginPath();
+        oCtx.arc(cx, cy, sr * 2.8, 0, Math.PI * 2);
+        oCtx.fill();
+
+        oCtx.save();
+        oCtx.textAlign = 'center';
+        oCtx.fillStyle = '#fff';
+        oCtx.font = '800 12px Inter, sans-serif';
+        oCtx.fillText(activeOrbitStar.title, cx, cy + sr + 18);
+        oCtx.restore();
+
+        // Orbiting planets (similar-score songs)
+        for (const p of orbitPlanets) {
+          const ang = p.angle + tSec * p.speed;
+          const px = cx + Math.cos(ang) * p.orbitR;
+          const py = cy + Math.sin(ang) * p.orbitR;
+          p.sx = px;
+          p.sy = py;
+
+          const rgb = p.revealed ? p.rgb : [148, 163, 184];
+          const pg = oCtx.createRadialGradient(px - p.planetR * 0.28, py - p.planetR * 0.28, p.planetR * 0.1, px, py, p.planetR);
+          pg.addColorStop(0, p.revealed ? `rgba(255,255,255,0.9)` : 'rgba(226,232,240,0.85)');
+          pg.addColorStop(0.45, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},1)`);
+          pg.addColorStop(1, `rgba(${Math.round(rgb[0] * 0.25)},${Math.round(rgb[1] * 0.25)},${Math.round(rgb[2] * 0.25)},1)`);
+          oCtx.fillStyle = pg;
+          oCtx.beginPath();
+          oCtx.arc(px, py, p.planetR, 0, Math.PI * 2);
+          oCtx.fill();
+
+          if (p.revealed) {
+            oCtx.save();
+            oCtx.textAlign = 'center';
+            oCtx.fillStyle = '#f4ff00';
+            oCtx.font = '700 10px Inter, sans-serif';
+            oCtx.fillText(p.title, px, py + p.planetR + 13);
+            oCtx.restore();
+          }
         }
       }
 
@@ -2191,6 +2463,7 @@
 
         drawMinimap();
         if (activeBridgeOrb) drawBridgeView();
+        if (activeOrbitStar) drawOrbitView(tSec);
         requestAnimationFrame(render);
       }
 

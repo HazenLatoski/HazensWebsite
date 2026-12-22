@@ -309,7 +309,6 @@
   const canvas = document.querySelector("#orbit-canvas");
   const ctx = canvas.getContext("2d");
   const statusEl = document.querySelector("#game-status");
-  const modeButton = document.querySelector("#mode-btn");
   const separateButton = document.querySelector("#separate-btn");
   const heldKeys = new Set();
   const stars = Array.from({ length: 155 }, (_, i) => {
@@ -429,8 +428,6 @@
       nextSatelliteLaunchAt: 60,
       explosion: null,
       collisionName: "",
-      mode: "navigate",
-      navAngle: 0,
       dataStored: 0,
       totalReceived: 0,
       totalDownlinked: 0,
@@ -477,7 +474,6 @@
     game.craftFuel = componentStats().fuelCapacityL;
     game.lastTxContact = false;
     game.lastRxContact = false;
-    game.mode = "navigate";
     game.attitude = 0;
     game.spinRate = 0;
     game.atmosphereDepth = 0;
@@ -502,12 +498,10 @@
     game.phase = "orbit";
     game.launchFuel = 0;
     game.attitude = Math.atan2(game.velocity[1], game.velocity[0]);
-    game.navAngle = game.attitude;
     game.spinRate = 0;
     game.adcsActive = false;
-    game.mode = "navigate";
     logEvent("Spacecraft separated from launch vehicle.");
-    setStatus("Spacecraft separated. Navigate to adjust the orbit; switch to Orient to point an antenna.");
+    setStatus("Spacecraft separated. Arrows rotate the craft; thrust fires opposite the antenna. Hold Space to burn.");
     refreshUI();
   }
 
@@ -518,17 +512,6 @@
     lastStatusKey = "";
     document.querySelector("#mission-log").innerHTML = "<li>Flight reset. Vehicle ready on the pad.</li>";
     setStatus("Vehicle ready. Tune your launch angle and begin.");
-    refreshUI();
-  }
-
-  function toggleMode() {
-    if (game.phase !== "orbit") return;
-    game.mode = game.mode === "navigate" ? "orient" : "navigate";
-    if (game.mode === "navigate") {
-      const prograde = progradeDirection();
-      game.navAngle = Math.atan2(prograde[1], prograde[0]);
-    }
-    logEvent(`Control mode: ${game.mode}.`);
     refreshUI();
   }
 
@@ -551,6 +534,15 @@
 
   function antennaAxisAngle() {
     return wrapAngle(game.attitude + ANTENNA_AXIS_OFFSET_RAD);
+  }
+
+  function thrustAxisAngle() {
+    // Thrust is hard-mounted opposite the antenna axis; rotating the craft slews both together.
+    return wrapAngle(antennaAxisAngle() + Math.PI);
+  }
+
+  function thrustDirection() {
+    return [Math.cos(thrustAxisAngle()), Math.sin(thrustAxisAngle())];
   }
 
   function linkForStation(station) {
@@ -601,25 +593,6 @@
     return crossTrack < EARTH_RADIUS_KM;
   }
 
-  function progradeDirection() {
-    const velocitySpeed = magnitude(game.velocity);
-    if (velocitySpeed > 0.05) return normalize(game.velocity);
-    const radial = normalize(game.position);
-    return [-radial[1], radial[0]];
-  }
-
-  function maneuverDirection() {
-    return [Math.cos(game.navAngle), Math.sin(game.navAngle)];
-  }
-
-  function selectNavigationHeading(key) {
-    if (game.phase !== "orbit" || game.mode !== "navigate") return;
-    const prograde = progradeDirection();
-    const angle = Math.atan2(prograde[1], prograde[0]);
-    if (key === "ArrowUp") game.navAngle = angle;
-    if (key === "ArrowDown") game.navAngle = wrapAngle(angle + Math.PI);
-  }
-
   function updateAttitude(realDt) {
     game.adcsActive = false;
     if (game.phase === "ready" || game.phase === "launch") {
@@ -629,19 +602,13 @@
       game.launchPitchDeg = clamp(game.launchPitchDeg + steering * 38 * realDt, 8, 88);
       return;
     }
-    if (game.phase === "orbit" && game.mode === "navigate") {
-      const turn = (heldKeys.has("ArrowLeft") ? 1 : 0) - (heldKeys.has("ArrowRight") ? 1 : 0);
-      if (turn) game.navAngle = wrapAngle(game.navAngle + turn * radians(140) * realDt);
-      return;
-    }
-    if (game.phase !== "orbit" || game.mode !== "orient") return;
+    if (game.phase !== "orbit") return;
     let turn = 0;
-    if (heldKeys.has("ArrowUp") || heldKeys.has("ArrowRight")) turn += 1;
-    if (heldKeys.has("ArrowDown") || heldKeys.has("ArrowLeft")) turn -= 1;
-    if (!turn || game.battery <= 0) return;
-    const change = turn * radians(115) * realDt;
-    game.attitude = wrapAngle(game.attitude + change);
-    game.adcsActive = true;
+    if (heldKeys.has("ArrowUp") || heldKeys.has("ArrowLeft")) turn += 1;
+    if (heldKeys.has("ArrowDown") || heldKeys.has("ArrowRight")) turn -= 1;
+    if (!turn) return;
+    game.attitude = wrapAngle(game.attitude + turn * radians(115) * realDt);
+    game.adcsActive = game.battery > 0;
   }
 
   function spacecraftDryMass() {
@@ -835,10 +802,8 @@
     }
 
     if (game.phase === "orbit") {
-      const direction = game.mode === "navigate"
-        ? maneuverDirection()
-        : [Math.cos(game.attitude), Math.sin(game.attitude)];
-      if (heldKeys.has("Space") && magnitude(direction) > 0 && game.craftFuel > 0 && game.battery > 0) {
+      const direction = thrustDirection();
+      if (heldKeys.has("Space") && game.craftFuel > 0 && game.battery > 0) {
         const thrustAcceleration = MANEUVER_ACCEL_KM_S2_AT_700KG * (700 / Math.max(craftMass, 300));
         acceleration = add(acceleration, mul(direction, thrustAcceleration));
         game.craftFuel = Math.max(0, game.craftFuel - MANEUVER_FUEL_FLOW_L_S * dt);
@@ -1020,15 +985,11 @@
     } else if (rx.visible && rx.margin < 0) {
       setStatus(`RX station in view, but link margin is ${rx.margin.toFixed(1)} dB. Improve pointing or antenna gain.`);
     } else if (game.battery <= 0.05) {
-      setStatus("Battery depleted. Point the solar panels toward the Sun to recharge.");
-    } else if (game.mode === "orient") {
-      setStatus(heldKeys.has("Space")
-        ? "Orient mode: thrusting along the spacecraft attitude."
-        : "Orient mode: point toward TX, RX, or the Sun. Hold Space to thrust along the attitude.");
-    } else if (!heldKeys.has("Space")) {
-      setStatus("Navigate mode: rotate the thrust vector with ←/→, or point prograde/retrograde with ↑/↓. Hold Space to burn.");
+      setStatus("Battery depleted. Rotate the craft to point the solar panels toward the Sun, then recharge.");
+    } else if (heldKeys.has("Space")) {
+      setStatus("Thrusters firing opposite the antenna. Release Space to coast.");
     } else {
-      setStatus("Thrusters firing along the selected 360° vector. Release Space to coast.");
+      setStatus("Arrows rotate the spacecraft. Thrust fires opposite the antenna; hold Space to burn.");
     }
   }
 
@@ -1505,9 +1466,7 @@
 
   function drawThrustVector(toScreen, scale) {
     if (game.phase !== "orbit") return;
-    const direction = game.mode === "orient"
-      ? [Math.cos(game.attitude), Math.sin(game.attitude)]
-      : maneuverDirection();
+    const direction = thrustDirection();
     if (magnitude(direction) === 0) return;
     const [x, y] = toScreen(game.position);
     const length = Math.max(38, EARTH_RADIUS_KM * scale * 0.34);
@@ -1533,7 +1492,7 @@
     ctx.lineTo(endX - screenDirection[0] * 11 - perpendicular[0] * 5, endY - screenDirection[1] * 11 - perpendicular[1] * 5);
     ctx.closePath();
     ctx.fill();
-    canvasLabel(heldKeys.has("Space") ? "THRUST" : "THRUST VECTOR", endX, endY - 11, color, 9);
+    canvasLabel(heldKeys.has("Space") ? "THRUST" : "THRUST · OPPOSITE ANTENNA", endX, endY - 11, color, 9);
     ctx.restore();
   }
 
@@ -1660,6 +1619,16 @@
       ctx.moveTo(0, -size * 0.9);
       ctx.lineTo(0, -size * 2.5);
       ctx.stroke();
+      if (game.craftFuel > 0 && game.battery > 0 && heldKeys.has("Space")) {
+        // Thrust fires opposite the antenna axis, which is local -y; exhaust trails toward local +y.
+        ctx.fillStyle = "rgba(255, 150, 79, 0.85)";
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.3, size * 0.7);
+        ctx.lineTo(0, size * (1.9 + Math.random() * 0.7));
+        ctx.lineTo(size * 0.3, size * 0.7);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -1777,8 +1746,8 @@
         ? heldKeys.has("Space") ? "SPACE: THRUST · RELEASE TO COAST" : "HOLD SPACE TO THRUST"
         : game.phase === "orbit"
           ? compact
-            ? game.mode === "orient" ? "ORIENT · SPACE THRUST" : "360° AIM · SPACE THRUST"
-            : game.mode === "orient" ? "ORIENT · SPACE THRUSTS ALONG ATTITUDE" : "ARROWS AIM 360° · SPACE Thrusts"
+            ? "ARROWS ROTATE · SPACE THRUSTS"
+            : "ARROWS ROTATE · THRUST OPPOSITE ANTENNA"
           : "FLIGHT ENDED";
     const promptFont = compact ? 9 : Math.max(11, Math.min(15, width * 0.02));
     ctx.font = `900 ${promptFont}px system-ui, sans-serif`;
@@ -1816,15 +1785,13 @@
     document.querySelector("#total-data-value").textContent = `${career.deliveredMb.toFixed(1)} MB`;
     const overPayload = fullSpacecraftMassKg() > launchVehicle().payloadKg;
     separateButton.disabled = game.phase !== "launch" || !game.launchIgnited;
-    modeButton.disabled = game.phase !== "orbit";
-    modeButton.textContent = `Mode: ${game.mode === "navigate" ? "Navigate" : "Orient"}`;
     const thrustButton = document.querySelector("#thrust-btn");
     thrustButton.disabled = (game.phase === "ready" && overPayload) ||
       (game.phase !== "ready" && game.phase !== "launch" && game.phase !== "orbit");
     thrustButton.textContent = game.phase === "ready"
       ? "Hold to launch · Space"
-      : game.phase === "orbit" && game.mode === "orient"
-        ? "Thrust along attitude · Space"
+      : game.phase === "orbit"
+        ? "Thrust opposite antenna · Space"
         : "Hold to thrust · Space";
     thrustButton.classList.toggle("is-held", heldKeys.has("Space"));
     document.querySelector("#upgrade-lock").textContent = game.phase === "ready" ? "Available before launch" : "Reset flight to upgrade";
@@ -2242,11 +2209,6 @@
   function handleKeyDown(event) {
     const key = event.key;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) event.preventDefault();
-    if (key === "Tab" && game.phase === "orbit") {
-      event.preventDefault();
-      if (!event.repeat) toggleMode();
-      return;
-    }
     if (key.toLowerCase() === "x" && game.phase === "launch" && !event.repeat) {
       separateVehicle();
       return;
@@ -2264,7 +2226,6 @@
     }
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
       heldKeys.add(key);
-      if (game.phase === "orbit" && game.mode === "navigate") selectNavigationHeading(key);
     }
   }
 
@@ -2285,7 +2246,6 @@
     document.querySelector("#thrust-btn").classList.remove("is-held");
   });
   separateButton.addEventListener("click", separateVehicle);
-  modeButton.addEventListener("click", toggleMode);
   document.querySelector("#reset-flight-btn").addEventListener("click", resetFlight);
 
   const timestepUpButton = document.querySelector("#timestep-up");
@@ -2339,7 +2299,6 @@
     const down = (event) => {
       event.preventDefault();
       heldKeys.add(key);
-      if (game.phase === "orbit" && game.mode === "navigate") selectNavigationHeading(key);
       button.classList.add("is-held");
       if (button.setPointerCapture && event.pointerId !== undefined) button.setPointerCapture(event.pointerId);
     };
