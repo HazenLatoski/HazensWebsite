@@ -1,0 +1,2201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SONIC 5D — 3D Music Observatory</title>
+  <style>
+    :root {
+      --bg-base: #000000;
+      --panel-bg: rgba(14, 16, 22, 0.78);
+      --panel-border: rgba(255, 255, 255, 0.12);
+      --accent: #f4ff00;
+      --text-main: #f4f6fb;
+      --text-muted: rgba(210, 218, 235, 0.62);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #sceneCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+      background: #000000;
+    }
+    #sceneCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* Glassmorphic HUD base */
+    .hud-card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Top-left: Title + 2D Minimap */
+    #topLeftHud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 210px;
+    }
+
+    .brand-card {
+      padding: 10px 14px;
+    }
+    .brand-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+    .brand-sub {
+      margin-top: 3px;
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .minimap-card {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .minimap-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    #minimapCanvas {
+      width: 176px;
+      height: 176px;
+      border-radius: 10px;
+      background: rgba(6, 8, 12, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: default;
+      display: block;
+    }
+    .minimap-hint {
+      font-size: 9px;
+      color: var(--text-muted);
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    /* Top-center: Stacked Active Genre Banner */
+    #genreBanner {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      min-width: 220px;
+      padding: 8px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      text-align: center;
+    }
+    .genre-adj {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      padding: 2px 8px;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+    }
+    .genre-adj:hover:not(:disabled) {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .genre-adj:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .genre-current {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      text-transform: uppercase;
+      text-shadow: 0 0 14px rgba(244, 255, 0, 0.35);
+    }
+
+    /* Right-edge: Clickable 12-Layer Elevation Strip */
+    #elevationStrip {
+      position: fixed;
+      right: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 20;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 3px;
+    }
+    .elev-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 4px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      text-align: right;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      min-width: 96px;
+    }
+    .elev-btn-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 6px;
+    }
+    .elev-count {
+      font-size: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      opacity: 0.78;
+    }
+    .elev-bar-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .elev-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+    .elev-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .elev-btn.active {
+      color: #000;
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(244, 255, 0, 0.4);
+    }
+    .elev-btn.active .elev-bar-track {
+      background: rgba(0, 0, 0, 0.22);
+    }
+    .elev-btn.active .elev-bar-fill {
+      background: #000;
+    }
+    .elev-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .elev-btn.active {
+      color: #000;
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(244, 255, 0, 0.4);
+    }
+
+    /* Bottom-left: 4D / 5D Hyper-Slice Dock */
+    #sliceDock {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      z-index: 20;
+      width: 290px;
+      max-width: calc(100vw - 28px);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dock-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .dock-title {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: #fff;
+      text-transform: uppercase;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slider-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-muted);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+    .slider-val {
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    input[type="range"].slice-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    #energySlider {
+      background: linear-gradient(90deg, #1e293b 0%, #64748b 50%, #f8fafc 100%);
+    }
+    #moodSlider {
+      background: linear-gradient(
+        90deg,
+        #1e5eff 0%,
+        #4e46c8 32%,
+        #b81878 68%,
+        #ff0099 100%
+      );
+    }
+    input[type="range"].slice-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid #000;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.7);
+      cursor: pointer;
+    }
+
+    /* Guessing / Audio Modal Panel */
+    #guessPanel {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      width: 340px;
+      max-width: calc(100vw - 28px);
+      padding: 14px 16px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #guessPanel.open {
+      display: flex;
+    }
+    .gp-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .gp-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    #gpClose {
+      background: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .gp-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      font-size: 10px;
+      text-align: center;
+    }
+    .gp-stat {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 8px;
+      padding: 6px 4px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .gp-stat-label {
+      font-size: 8px;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .gp-stat-val {
+      margin-top: 2px;
+      font-weight: 700;
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    #gpAudioStatus {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #gpPlayBtn {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #000;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      letter-spacing: 0.06em;
+    }
+    #gpInput {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    #gpInput:focus {
+      border-color: var(--accent);
+    }
+    .gp-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .gp-btn {
+      flex: 1;
+      padding: 9px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .gp-btn.primary {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+    }
+    #gpFeedback {
+      font-size: 11px;
+      min-height: 16px;
+      color: #e2e8f0;
+      text-align: center;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 86px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(18, 22, 30, 0.9);
+      border: 1px solid rgba(244, 255, 0, 0.35);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    #toast.show {
+      opacity: 1;
+    }
+
+    @media (max-width: 720px) {
+      #minimapCanvas { width: 132px; height: 132px; }
+      #elevationStrip { display: none; }
+      #sliceDock { width: 220px; padding: 10px; }
+    }
+
+    /* Fullscreen Genre Bridge View (entered by selecting a Black Hole) */
+    #bridgeOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      display: none;
+      background: radial-gradient(circle at 50% 50%, rgba(16, 18, 28, 0.96), #000000 78%);
+    }
+    #bridgeOverlay.open {
+      display: block;
+    }
+    #bridgeCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    #bridgeHeader {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 36;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    #bridgeTitle {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    #bridgeCloseBtn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    #bridgeCloseBtn:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    #bridgeProgress {
+      position: fixed;
+      right: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 36;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    #bridgeProgressLabel {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    #bridgePct {
+      font-size: 11px;
+      font-weight: 800;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="sceneCanvas"></canvas>
+
+  <!-- Top-left HUD: Brand + 2D Reach vs. Conventionalism Minimap -->
+  <div id="topLeftHud">
+    <div class="hud-card brand-card">
+      <div class="brand-title"><span class="brand-dot"></span>SONIC 5D</div>
+      <div class="brand-sub">Drag to look · Click to move · Click orb</div>
+    </div>
+    <div class="hud-card minimap-card">
+      <div class="minimap-header">
+        <span>Reach (X)</span>
+        <span>Conv (Z)</span>
+      </div>
+      <canvas id="minimapCanvas" width="176" height="176"></canvas>
+      <div class="minimap-hint">Gray: undiscovered · Color: revealed</div>
+    </div>
+  </div>
+
+  <!-- Top-center: Stacked Active Genre Banner -->
+  <div id="genreBanner" class="hud-card">
+    <button id="genreAboveBtn" class="genre-adj" type="button">▲ —</button>
+    <div id="genreCurrentText" class="genre-current">COUNTRY</div>
+    <button id="genreBelowBtn" class="genre-adj" type="button">▼ —</button>
+  </div>
+
+  <!-- Right-edge: 12-Layer Elevation Strip -->
+  <div id="elevationStrip" class="hud-card"></div>
+
+  <!-- Bottom-left: 4D/5D Hyper-Slice Dock -->
+  <div id="sliceDock" class="hud-card">
+    <div class="dock-header">
+      <span class="dock-title">Hyper-Slice Filter</span>
+    </div>
+    <div class="slider-group">
+      <div class="slider-label-row">
+        <span>MOOD (5D Spectrum)</span>
+        <span id="moodMeta" class="slider-val">55</span>
+      </div>
+      <input id="moodSlider" class="slice-slider" type="range" min="0" max="100" value="55" />
+    </div>
+    <div class="window-row" style="display:flex;justify-content:space-between;font-size:9px;color:var(--text-muted);font-weight:700;letter-spacing:0.06em;">
+      <span>SLICE WINDOW</span>
+      <span style="color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">±12</span>
+    </div>
+  </div>
+
+  <!-- Guessing / Audio Modal Panel -->
+  <div id="guessPanel" class="hud-card">
+    <div class="gp-top">
+      <div id="gpTitle" class="gp-title">IDENTIFY TRACK</div>
+      <button id="gpClose" type="button">✕</button>
+    </div>
+    <div id="gpGenreBadge" style="font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#cbd5e1;text-align:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:5px 8px;">—</div>
+    <div class="gp-stats" style="grid-template-columns: repeat(4, 1fr);">
+      <div class="gp-stat">
+        <div class="gp-stat-label">Reach</div>
+        <div id="gpReach" class="gp-stat-val">—</div>
+      </div>
+      <div class="gp-stat">
+        <div class="gp-stat-label">Conv</div>
+        <div id="gpConv" class="gp-stat-val">—</div>
+      </div>
+      <div class="gp-stat">
+        <div class="gp-stat-label">Energy</div>
+        <div id="gpEnergy" class="gp-stat-val">—</div>
+      </div>
+      <div class="gp-stat">
+        <div class="gp-stat-label">Mood</div>
+        <div id="gpMood" class="gp-stat-val">—</div>
+      </div>
+    </div>
+    <div id="gpAudioStatus">
+      <span id="gpAudioLabel">Preview ready (iTunes / synth)</span>
+      <button id="gpPlayBtn" type="button">▶ PLAY</button>
+    </div>
+    <input id="gpInput" type="text" placeholder="Type song title..." autocomplete="off" />
+    <div class="gp-actions">
+      <button id="gpSubmit" class="gp-btn primary" type="button">GUESS</button>
+    </div>
+    <div id="gpFeedback"></div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Genre Bridge Overlay (only shown when clicking a Black Hole) -->
+  <div id="bridgeOverlay">
+    <canvas id="bridgeCanvas"></canvas>
+    <div id="bridgeHeader" class="hud-card">
+      <div id="bridgeTitle">GENRE BRIDGE</div>
+      <button id="bridgeCloseBtn" type="button">← BACK TO 3D</button>
+    </div>
+    <div id="bridgeProgress" class="hud-card">
+      <span id="bridgeProgressLabel">2ND GENRE</span>
+      <span id="bridgePct">0%</span>
+      <span id="bridgeProgressLabel" style="opacity:0.6;">SCROLL ↑</span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('sceneCanvas');
+      const ctx = canvas.getContext('2d');
+      const minimapCanvas = document.getElementById('minimapCanvas');
+      const mmCtx = minimapCanvas.getContext('2d');
+
+      const genreAboveBtn = document.getElementById('genreAboveBtn');
+      const genreCurrentText = document.getElementById('genreCurrentText');
+      const genreBelowBtn = document.getElementById('genreBelowBtn');
+      const elevationStrip = document.getElementById('elevationStrip');
+
+      const energySlider = document.getElementById('energySlider');
+      const moodSlider = document.getElementById('moodSlider');
+      const moodMeta = document.getElementById('moodMeta');
+
+      const guessPanel = document.getElementById('guessPanel');
+      const gpTitle = document.getElementById('gpTitle');
+      const gpClose = document.getElementById('gpClose');
+      const gpGenreBadge = document.getElementById('gpGenreBadge');
+      const gpReach = document.getElementById('gpReach');
+      const gpConv = document.getElementById('gpConv');
+      const gpEnergy = document.getElementById('gpEnergy');
+      const gpMood = document.getElementById('gpMood');
+      const gpAudioLabel = document.getElementById('gpAudioLabel');
+      const gpPlayBtn = document.getElementById('gpPlayBtn');
+      const gpInput = document.getElementById('gpInput');
+      const gpSubmit = document.getElementById('gpSubmit');
+      const gpFeedback = document.getElementById('gpFeedback');
+      const toastEl = document.getElementById('toast');
+
+      const bridgeOverlay = document.getElementById('bridgeOverlay');
+      const bridgeCanvas = document.getElementById('bridgeCanvas');
+      const bCtx = bridgeCanvas.getContext('2d');
+      const bridgeTitle = document.getElementById('bridgeTitle');
+      const bridgeCloseBtn = document.getElementById('bridgeCloseBtn');
+      const bridgePct = document.getElementById('bridgePct');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bridgeCanvas.width = Math.floor(W * dpr);
+        bridgeCanvas.height = Math.floor(H * dpr);
+        bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // World & fog constants
+      const WORLD_HALF = 780;
+      const Y_MAX_BOUND = 1140;
+      const FLOOR_GRID_Y = -1080;
+      const UNIFORM_ORB_RADIUS = 16;
+      const FOG_NEAR = 360;
+      const FOG_FAR = 1800;
+      const fogFactor = (depth) => {
+        if (depth <= FOG_NEAR) return 1;
+        if (depth >= FOG_FAR) return 0;
+        const t = (depth - FOG_NEAR) / (FOG_FAR - FOG_NEAR);
+        return Math.max(0, 1 - t * t);
+      };
+      // Simplified Mood Spectrum: Deep Royal Blue -> Vibrant Neon Pink
+      const MOOD_STOPS = [
+        { p: 0.00, c: [30, 94, 255] },   // Bright Royal Blue
+        { p: 0.32, c: [78, 70, 200] },   // Indigo Violet
+        { p: 0.68, c: [184, 24, 120] },  // Vivid Magenta
+        { p: 1.00, c: [255, 0, 153] }    // Electric Neon Pink
+      ];
+      const mapCoord = (val) => ((val - 50) / 50) * (WORLD_HALF * 0.88);
+      const GENRE_NAMES = [
+        'Classical', 'House', 'EDM', 'Jazz', 'Metal', 'R&B',
+        'Country', 'Rock', 'Folk', 'Pop', 'Hip-Hop', 'Rap'
+      ];
+      const GENRE_LAYERS = GENRE_NAMES.map((name, idx) => ({
+        name,
+        idx,
+        y: -990 + idx * 180
+      }));
+      const GENRE_Y = {};
+      GENRE_LAYERS.forEach((l) => { GENRE_Y[l.name] = l.y; });
+
+      function moodToRGB(mood) {
+        const t = Math.max(0, Math.min(1, mood / 100));
+        for (let i = 0; i < MOOD_STOPS.length - 1; i++) {
+          const a = MOOD_STOPS[i];
+          const b = MOOD_STOPS[i + 1];
+          if (t >= a.p && t <= b.p) {
+            const f = (t - a.p) / (b.p - a.p);
+            return [
+              Math.round(a.c[0] + (b.c[0] - a.c[0]) * f),
+              Math.round(a.c[1] + (b.c[1] - a.c[1]) * f),
+              Math.round(a.c[2] + (b.c[2] - a.c[2]) * f)
+            ];
+          }
+        }
+        return MOOD_STOPS[MOOD_STOPS.length - 1].c.slice();
+      }
+      function desaturateRGB(rgb, amount) {
+        const gray = Math.round(rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114);
+        // Lift desaturated targets toward a clean silver-white grey so they don't read as dark charcoal
+        const muted = Math.round(gray * 0.35 + 196 * 0.65);
+        return [
+          Math.round(rgb[0] + (muted - rgb[0]) * amount),
+          Math.round(rgb[1] + (muted - rgb[1]) * amount),
+          Math.round(rgb[2] + (muted - rgb[2]) * amount)
+        ];
+      }
+
+      // Curated Song Dataset across the 12 layers (with conjoined secondaryGenre crossovers)
+      const RAW_SONGS = [
+        // Classical
+        { title: 'Clair de Lune', artist: 'Claude Debussy', genre: 'Classical', reach: 68, conv: 78, energy: 14, mood: 28 },
+        { title: 'Moonlight Sonata', artist: 'Beethoven', genre: 'Classical', reach: 74, conv: 82, energy: 22, mood: 16 },
+        { title: 'Spring (Four Seasons)', artist: 'Vivaldi', genre: 'Classical', reach: 72, conv: 85, energy: 64, mood: 72 },
+        { title: 'Nocturne Op. 9 No. 2', artist: 'Frederic Chopin', genre: 'Classical', reach: 60, conv: 80, energy: 16, mood: 34 },
+        { title: 'Symphony No. 5', artist: 'Beethoven', genre: 'Classical', reach: 88, conv: 84, energy: 78, mood: 48 },
+        { title: 'Ride of the Valkyries', artist: 'Richard Wagner', genre: 'Classical', reach: 76, conv: 72, energy: 86, mood: 58 },
+        { title: 'Gymnopedie No. 1', artist: 'Erik Satie', genre: 'Classical', reach: 56, conv: 48, energy: 10, mood: 22 },
+        { title: 'Canon in D', artist: 'Johann Pachelbel', genre: 'Classical', reach: 82, conv: 90, energy: 32, mood: 66 },
+        { title: 'Bolero', artist: 'Maurice Ravel', genre: 'Classical', reach: 54, conv: 40, energy: 62, mood: 44 },
+        { title: 'Spiegel im Spiegel', artist: 'Arvo Part', genre: 'Classical', reach: 28, conv: 32, energy: 8, mood: 20 },
+        { title: 'Gnossienne No. 1', artist: 'Erik Satie', genre: 'Classical', reach: 34, conv: 36, energy: 12, mood: 14 },
+        { title: 'Fratres', artist: 'Arvo Part', genre: 'Classical', reach: 18, conv: 22, energy: 24, mood: 18 },
+        { title: 'On the Nature of Daylight', artist: 'Max Richter', genre: 'Classical', reach: 58, conv: 54, energy: 18, mood: 16 },
+        { title: 'snowfall', artist: 'oneheart', genre: 'Classical', secondaryGenre: 'EDM', reach: 66, conv: 34, energy: 10, mood: 12 },
+
+        // House
+        { title: 'One More Time', artist: 'Daft Punk', genre: 'House', secondaryGenre: 'EDM', reach: 88, conv: 62, energy: 86, mood: 94 },
+        { title: 'Latch', artist: 'Disclosure', genre: 'House', secondaryGenre: 'Pop', reach: 78, conv: 66, energy: 72, mood: 68 },
+        { title: 'Music Sounds Better With You', artist: 'Stardust', genre: 'House', reach: 64, conv: 58, energy: 76, mood: 82 },
+        { title: 'Show Me Love', artist: 'Robin S', genre: 'House', reach: 74, conv: 72, energy: 84, mood: 78 },
+        { title: 'Around the World', artist: 'Daft Punk', genre: 'House', reach: 82, conv: 48, energy: 78, mood: 76 },
+        { title: 'Losing It', artist: 'FISHER', genre: 'House', reach: 70, conv: 56, energy: 92, mood: 74 },
+        { title: 'Gypsy Woman', artist: 'Crystal Waters', genre: 'House', reach: 68, conv: 64, energy: 74, mood: 70 },
+        { title: 'Innerbloom', artist: 'RUFUS DU SOL', genre: 'House', secondaryGenre: 'EDM', reach: 58, conv: 44, energy: 56, mood: 52 },
+        { title: 'Cola', artist: 'CamelPhat & Elderbrook', genre: 'House', reach: 62, conv: 50, energy: 80, mood: 60 },
+        { title: 'Sun Can\'t Compare', artist: 'Larry Heard', genre: 'House', reach: 26, conv: 42, energy: 62, mood: 64 },
+        { title: 'French Fries', artist: 'Moodymann', genre: 'House', reach: 20, conv: 28, energy: 58, mood: 50 },
+        { title: 'Strings of Life', artist: 'Rhythim Is Rhythim', genre: 'House', reach: 36, conv: 38, energy: 82, mood: 74 },
+
+        // EDM
+        { title: 'Levels', artist: 'Avicii', genre: 'EDM', reach: 90, conv: 70, energy: 92, mood: 88 },
+        { title: 'Strobe', artist: 'deadmau5', genre: 'EDM', reach: 52, conv: 42, energy: 62, mood: 54 },
+        { title: 'Clarity', artist: 'Zedd', genre: 'EDM', secondaryGenre: 'Pop', reach: 82, conv: 74, energy: 84, mood: 70 },
+        { title: 'Titanium', artist: 'David Guetta', genre: 'EDM', secondaryGenre: 'Pop', reach: 92, conv: 80, energy: 88, mood: 76 },
+        { title: 'Scary Monsters and Nice Sprites', artist: 'Skrillex', genre: 'EDM', reach: 76, conv: 22, energy: 98, mood: 62 },
+        { title: 'Wake Me Up', artist: 'Avicii', genre: 'EDM', secondaryGenre: 'Folk', reach: 94, conv: 78, energy: 80, mood: 84 },
+        { title: 'Don\'t You Worry Child', artist: 'Swedish House Mafia', genre: 'EDM', reach: 86, conv: 76, energy: 90, mood: 80 },
+        { title: 'Sandstorm', artist: 'Darude', genre: 'EDM', reach: 88, conv: 60, energy: 96, mood: 82 },
+        { title: 'Language', artist: 'Porter Robinson', genre: 'EDM', reach: 48, conv: 46, energy: 78, mood: 74 },
+        { title: 'Bangarang', artist: 'Skrillex', genre: 'EDM', reach: 38, conv: 26, energy: 97, mood: 78 },
+        { title: 'Opus', artist: 'Eric Prydz', genre: 'EDM', reach: 34, conv: 40, energy: 80, mood: 76 },
+        { title: 'Windowlicker', artist: 'Aphex Twin', genre: 'EDM', reach: 24, conv: 14, energy: 76, mood: 48 },
+        { title: 'First Time', artist: 'Seven Lions', genre: 'EDM', secondaryGenre: 'Pop', reach: 54, conv: 62, energy: 82, mood: 68 },
+        { title: 'astrid', artist: 'glaive', genre: 'EDM', secondaryGenre: 'Pop', reach: 36, conv: 26, energy: 84, mood: 72 },
+
+        // Jazz
+        { title: 'So What', artist: 'Miles Davis', genre: 'Jazz', reach: 62, conv: 36, energy: 34, mood: 32 },
+        { title: 'Take Five', artist: 'Dave Brubeck', genre: 'Jazz', reach: 66, conv: 48, energy: 46, mood: 58 },
+        { title: 'My Favorite Things', artist: 'John Coltrane', genre: 'Jazz', reach: 54, conv: 26, energy: 58, mood: 44 },
+        { title: 'Fly Me to the Moon', artist: 'Frank Sinatra', genre: 'Jazz', secondaryGenre: 'Pop', reach: 86, conv: 84, energy: 44, mood: 78 },
+        { title: 'What a Wonderful World', artist: 'Louis Armstrong', genre: 'Jazz', reach: 90, conv: 88, energy: 22, mood: 82 },
+        { title: 'Blue in Green', artist: 'Miles Davis', genre: 'Jazz', reach: 42, conv: 30, energy: 18, mood: 18 },
+        { title: 'Sing Sing Sing', artist: 'Benny Goodman', genre: 'Jazz', reach: 64, conv: 62, energy: 82, mood: 84 },
+        { title: 'A Love Supreme', artist: 'John Coltrane', genre: 'Jazz', reach: 46, conv: 18, energy: 68, mood: 48 },
+        { title: 'Feeling Good', artist: 'Nina Simone', genre: 'Jazz', secondaryGenre: 'R&B', reach: 78, conv: 58, energy: 52, mood: 64 },
+        { title: 'Nardis', artist: 'Bill Evans', genre: 'Jazz', reach: 28, conv: 32, energy: 30, mood: 26 },
+        { title: 'Red Clay', artist: 'Freddie Hubbard', genre: 'Jazz', reach: 22, conv: 38, energy: 70, mood: 54 },
+        { title: 'Peace Piece', artist: 'Bill Evans', genre: 'Jazz', reach: 16, conv: 24, energy: 12, mood: 22 },
+
+        // Metal
+        { title: 'Master of Puppets', artist: 'Metallica', genre: 'Metal', reach: 84, conv: 44, energy: 96, mood: 78 },
+        { title: 'Paranoid', artist: 'Black Sabbath', genre: 'Metal', secondaryGenre: 'Rock', reach: 78, conv: 58, energy: 88, mood: 64 },
+        { title: 'Toxicity', artist: 'System Of A Down', genre: 'Metal', reach: 76, conv: 30, energy: 94, mood: 84 },
+        { title: 'Enter Sandman', artist: 'Metallica', genre: 'Metal', reach: 90, conv: 66, energy: 90, mood: 68 },
+        { title: 'Crazy Train', artist: 'Ozzy Osbourne', genre: 'Metal', secondaryGenre: 'Rock', reach: 86, conv: 62, energy: 92, mood: 80 },
+        { title: 'The Trooper', artist: 'Iron Maiden', genre: 'Metal', reach: 68, conv: 48, energy: 94, mood: 76 },
+        { title: 'Raining Blood', artist: 'Slayer', genre: 'Metal', reach: 56, conv: 20, energy: 99, mood: 54 },
+        { title: 'Du Hast', artist: 'Rammstein', genre: 'Metal', reach: 74, conv: 36, energy: 92, mood: 60 },
+        { title: 'Chop Suey!', artist: 'System Of A Down', genre: 'Metal', reach: 82, conv: 26, energy: 96, mood: 72 },
+        { title: 'Dopesmoker', artist: 'Sleep', genre: 'Metal', reach: 18, conv: 12, energy: 66, mood: 24 },
+        { title: 'Crystal Mountain', artist: 'Death', genre: 'Metal', reach: 28, conv: 24, energy: 94, mood: 46 },
+        { title: 'Bleed', artist: 'Meshuggah', genre: 'Metal', reach: 34, conv: 16, energy: 98, mood: 38 },
+
+        // R&B
+        { title: 'Redbone', artist: 'Childish Gambino', genre: 'R&B', secondaryGenre: 'Hip-Hop', reach: 80, conv: 38, energy: 44, mood: 42 },
+        { title: 'Superstition', artist: 'Stevie Wonder', genre: 'R&B', reach: 86, conv: 68, energy: 78, mood: 86 },
+        { title: 'Adorn', artist: 'Miguel', genre: 'R&B', reach: 64, conv: 60, energy: 52, mood: 58 },
+        { title: 'No Scrubs', artist: 'TLC', genre: 'R&B', secondaryGenre: 'Pop', reach: 88, conv: 78, energy: 66, mood: 74 },
+        { title: 'Thinkin Bout You', artist: 'Frank Ocean', genre: 'R&B', reach: 74, conv: 46, energy: 30, mood: 38 },
+        { title: 'Kill Bill', artist: 'SZA', genre: 'R&B', secondaryGenre: 'Pop', reach: 84, conv: 66, energy: 54, mood: 46 },
+        { title: 'Isn\'t She Lovely', artist: 'Stevie Wonder', genre: 'R&B', reach: 82, conv: 76, energy: 68, mood: 92 },
+        { title: 'Confessions Part II', artist: 'Usher', genre: 'R&B', reach: 78, conv: 74, energy: 58, mood: 48 },
+        { title: 'Best Part', artist: 'Daniel Caesar', genre: 'R&B', reach: 66, conv: 64, energy: 26, mood: 62 },
+        { title: 'Untitled (How Does It Feel)', artist: 'D\'Angelo', genre: 'R&B', reach: 38, conv: 42, energy: 34, mood: 48 },
+        { title: 'Cranes in the Sky', artist: 'Solange', genre: 'R&B', reach: 32, conv: 36, energy: 28, mood: 30 },
+        { title: 'Charlene', artist: 'Anthony Hamilton', genre: 'R&B', reach: 24, conv: 58, energy: 32, mood: 34 },
+
+        // Country
+        { title: 'Jolene', artist: 'Dolly Parton', genre: 'Country', reach: 84, conv: 76, energy: 54, mood: 48 },
+        { title: 'Ring of Fire', artist: 'Johnny Cash', genre: 'Country', reach: 80, conv: 72, energy: 66, mood: 70 },
+        { title: 'Fast Car', artist: 'Luke Combs', genre: 'Country', secondaryGenre: 'Folk', reach: 79, conv: 75, energy: 56, mood: 52 },
+        { title: 'Take Me Home, Country Roads', artist: 'John Denver', genre: 'Country', secondaryGenre: 'Folk', reach: 92, conv: 86, energy: 50, mood: 80 },
+        { title: 'Before He Cheats', artist: 'Carrie Underwood', genre: 'Country', reach: 82, conv: 78, energy: 80, mood: 68 },
+        { title: 'Tennessee Whiskey', artist: 'Chris Stapleton', genre: 'Country', secondaryGenre: 'R&B', reach: 78, conv: 70, energy: 34, mood: 44 },
+        { title: 'Friends in Low Places', artist: 'Garth Brooks', genre: 'Country', reach: 74, conv: 82, energy: 62, mood: 76 },
+        { title: 'Wagon Wheel', artist: 'Darius Rucker', genre: 'Country', reach: 72, conv: 80, energy: 64, mood: 84 },
+        { title: 'Hurt', artist: 'Johnny Cash', genre: 'Country', secondaryGenre: 'Rock', reach: 76, conv: 54, energy: 20, mood: 10 },
+        { title: 'Pancho and Lefty', artist: 'Townes Van Zandt', genre: 'Country', reach: 26, conv: 46, energy: 22, mood: 28 },
+        { title: 'Longhaired Redneck', artist: 'David Allan Coe', genre: 'Country', reach: 20, conv: 34, energy: 58, mood: 52 },
+        { title: 'He Stopped Loving Her Today', artist: 'George Jones', genre: 'Country', reach: 36, conv: 68, energy: 18, mood: 14 },
+        { title: 'Man! I Feel Like a Woman!', artist: 'Shania Twain', genre: 'Country', secondaryGenre: 'Pop', reach: 90, conv: 84, energy: 82, mood: 94 },
+
+        // Rock
+        { title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', reach: 96, conv: 24, energy: 82, mood: 74 },
+        { title: 'Smells Like Teen Spirit', artist: 'Nirvana', genre: 'Rock', reach: 92, conv: 40, energy: 92, mood: 68 },
+        { title: 'Dreams', artist: 'Fleetwood Mac', genre: 'Rock', secondaryGenre: 'Pop', reach: 88, conv: 70, energy: 48, mood: 60 },
+        { title: 'Hotel California', artist: 'Eagles', genre: 'Rock', reach: 94, conv: 62, energy: 52, mood: 46 },
+        { title: 'Mr. Brightside', artist: 'The Killers', genre: 'Rock', secondaryGenre: 'Pop', reach: 92, conv: 66, energy: 90, mood: 78 },
+        { title: 'Stairway to Heaven', artist: 'Led Zeppelin', genre: 'Rock', reach: 86, conv: 36, energy: 60, mood: 50 },
+        { title: 'Sweet Child O\' Mine', artist: 'Guns N\' Roses', genre: 'Rock', reach: 90, conv: 60, energy: 86, mood: 82 },
+        { title: 'Seven Nation Army', artist: 'The White Stripes', genre: 'Rock', reach: 88, conv: 48, energy: 80, mood: 62 },
+        { title: 'Creep', artist: 'Radiohead', genre: 'Rock', reach: 84, conv: 44, energy: 46, mood: 18 },
+        { title: 'Marquee Moon', artist: 'Television', genre: 'Rock', reach: 26, conv: 22, energy: 68, mood: 48 },
+        { title: 'Age of Consent', artist: 'New Order', genre: 'Rock', reach: 36, conv: 44, energy: 78, mood: 64 },
+        { title: 'Obstacle 1', artist: 'Interpol', genre: 'Rock', reach: 32, conv: 38, energy: 76, mood: 30 },
+        { title: 'Good Vibrations', artist: 'The Beach Boys', genre: 'Rock', secondaryGenre: 'Pop', reach: 88, conv: 74, energy: 66, mood: 90 },
+        { title: 'Stressed Out', artist: 'Twenty One Pilots', genre: 'Rock', secondaryGenre: 'Pop', reach: 92, conv: 64, energy: 64, mood: 50 },
+
+        // Folk
+        { title: 'The Sound of Silence', artist: 'Simon & Garfunkel', genre: 'Folk', reach: 76, conv: 64, energy: 24, mood: 20 },
+        { title: 'Landslide', artist: 'Fleetwood Mac', genre: 'Folk', reach: 72, conv: 68, energy: 20, mood: 34 },
+        { title: 'Holocene', artist: 'Bon Iver', genre: 'Folk', reach: 58, conv: 34, energy: 28, mood: 38 },
+        { title: 'Blowin\' in the Wind', artist: 'Bob Dylan', genre: 'Folk', reach: 78, conv: 72, energy: 26, mood: 42 },
+        { title: 'Ho Hey', artist: 'The Lumineers', genre: 'Folk', secondaryGenre: 'Pop', reach: 82, conv: 78, energy: 56, mood: 80 },
+        { title: 'Riptide', artist: 'Vance Joy', genre: 'Folk', secondaryGenre: 'Pop', reach: 84, conv: 76, energy: 62, mood: 82 },
+        { title: 'Big Yellow Taxi', artist: 'Joni Mitchell', genre: 'Folk', reach: 66, conv: 58, energy: 46, mood: 74 },
+        { title: 'Skinny Love', artist: 'Bon Iver', genre: 'Folk', reach: 54, conv: 38, energy: 30, mood: 26 },
+        { title: 'Hallelujah', artist: 'Leonard Cohen', genre: 'Folk', reach: 80, conv: 62, energy: 18, mood: 24 },
+        { title: 'Pink Moon', artist: 'Nick Drake', genre: 'Folk', reach: 32, conv: 36, energy: 16, mood: 28 },
+        { title: 'Casimir Pulaski Day', artist: 'Sufjan Stevens', genre: 'Folk', reach: 24, conv: 32, energy: 22, mood: 18 },
+        { title: 'Thirteen', artist: 'Big Star', genre: 'Folk', reach: 28, conv: 54, energy: 34, mood: 58 },
+        { title: 'American Teenager', artist: 'Ethel Cain', genre: 'Folk', secondaryGenre: 'Rock', reach: 46, conv: 44, energy: 66, mood: 48 },
+        { title: 'House Song', artist: 'Searows', genre: 'Folk', reach: 22, conv: 30, energy: 18, mood: 16 },
+        { title: 'Let Go', artist: 'Frou Frou', genre: 'Folk', secondaryGenre: 'Pop', reach: 52, conv: 46, energy: 48, mood: 54 },
+
+        // Pop
+        { title: 'Blinding Lights', artist: 'The Weeknd', genre: 'Pop', reach: 98, conv: 80, energy: 88, mood: 92 },
+        { title: 'Bad Guy', artist: 'Billie Eilish', genre: 'Pop', reach: 90, conv: 34, energy: 62, mood: 46 },
+        { title: 'Levitating', artist: 'Dua Lipa', genre: 'Pop', secondaryGenre: 'House', reach: 86, conv: 78, energy: 82, mood: 95 },
+        { title: 'Shape of You', artist: 'Ed Sheeran', genre: 'Pop', reach: 96, conv: 86, energy: 74, mood: 84 },
+        { title: 'Uptown Funk', artist: 'Mark Ronson', genre: 'Pop', secondaryGenre: 'R&B', reach: 94, conv: 76, energy: 90, mood: 96 },
+        { title: 'Rolling in the Deep', artist: 'Adele', genre: 'Pop', reach: 92, conv: 74, energy: 80, mood: 52 },
+        { title: 'Shake It Off', artist: 'Taylor Swift', genre: 'Pop', reach: 94, conv: 88, energy: 86, mood: 94 },
+        { title: 'Toxic', artist: 'Britney Spears', genre: 'Pop', reach: 88, conv: 52, energy: 88, mood: 80 },
+        { title: 'As It Was', artist: 'Harry Styles', genre: 'Pop', reach: 90, conv: 78, energy: 72, mood: 68 },
+        { title: 'Run Away With Me', artist: 'Carly Rae Jepsen', genre: 'Pop', reach: 38, conv: 68, energy: 84, mood: 92 },
+        { title: 'Motion Sickness', artist: 'Phoebe Bridgers', genre: 'Pop', secondaryGenre: 'Folk', reach: 34, conv: 46, energy: 50, mood: 34 },
+        { title: 'Oblivion', artist: 'Grimes', genre: 'Pop', reach: 28, conv: 26, energy: 74, mood: 52 },
+        { title: 'Sorry', artist: 'Justin Bieber', genre: 'Pop', reach: 96, conv: 88, energy: 74, mood: 82 },
+        { title: 'Sunflower', artist: 'Post Malone', genre: 'Pop', secondaryGenre: 'Hip-Hop', reach: 96, conv: 82, energy: 56, mood: 80 },
+        { title: 'Over You', artist: 'Them&I', genre: 'Pop', reach: 24, conv: 50, energy: 58, mood: 60 },
+
+        // Hip-Hop
+        { title: 'N.Y. State of Mind', artist: 'Nas', genre: 'Hip-Hop', reach: 64, conv: 50, energy: 68, mood: 26 },
+        { title: 'Ms. Jackson', artist: 'OutKast', genre: 'Hip-Hop', secondaryGenre: 'Pop', reach: 84, conv: 62, energy: 74, mood: 76 },
+        { title: 'Juicy', artist: 'The Notorious B.I.G.', genre: 'Hip-Hop', reach: 82, conv: 68, energy: 66, mood: 78 },
+        { title: 'C.R.E.A.M.', artist: 'Wu-Tang Clan', genre: 'Hip-Hop', reach: 68, conv: 42, energy: 58, mood: 30 },
+        { title: 'Empire State of Mind', artist: 'JAY-Z', genre: 'Hip-Hop', secondaryGenre: 'Pop', reach: 90, conv: 78, energy: 76, mood: 80 },
+        { title: 'Good Day', artist: 'Ice Cube', genre: 'Hip-Hop', reach: 78, conv: 66, energy: 54, mood: 84 },
+        { title: 'Runaway', artist: 'Kanye West', genre: 'Hip-Hop', reach: 76, conv: 28, energy: 48, mood: 22 },
+        { title: 'Electric Relaxation', artist: 'A Tribe Called Quest', genre: 'Hip-Hop', secondaryGenre: 'Jazz', reach: 54, conv: 44, energy: 42, mood: 58 },
+        { title: 'Accordion', artist: 'Madvillain', genre: 'Hip-Hop', reach: 28, conv: 18, energy: 56, mood: 44 },
+        { title: '93 \'Til Infinity', artist: 'Souls of Mischief', genre: 'Hip-Hop', reach: 34, conv: 46, energy: 52, mood: 66 },
+        { title: 'Doin\' It Again', artist: 'Little Brother', genre: 'Hip-Hop', reach: 18, conv: 40, energy: 48, mood: 50 },
+        { title: 'Self Care', artist: 'Mac Miller', genre: 'Hip-Hop', reach: 78, conv: 48, energy: 48, mood: 34 },
+        { title: 'Lucid Dreams', artist: 'Juice WRLD', genre: 'Hip-Hop', secondaryGenre: 'Pop', reach: 92, conv: 62, energy: 58, mood: 22 },
+        { title: 'Star Shopping', artist: 'Lil Peep', genre: 'Hip-Hop', secondaryGenre: 'Rock', reach: 72, conv: 36, energy: 30, mood: 14 },
+
+        // Rap
+        { title: 'Lose Yourself', artist: 'Eminem', genre: 'Rap', reach: 94, conv: 66, energy: 90, mood: 82 },
+        { title: 'Alright', artist: 'Kendrick Lamar', genre: 'Rap', secondaryGenre: 'Jazz', reach: 80, conv: 42, energy: 80, mood: 64 },
+        { title: 'SICKO MODE', artist: 'Travis Scott', genre: 'Rap', reach: 90, conv: 32, energy: 88, mood: 86 },
+        { title: 'HUMBLE.', artist: 'Kendrick Lamar', genre: 'Rap', reach: 88, conv: 56, energy: 84, mood: 60 },
+        { title: 'God\'s Plan', artist: 'Drake', genre: 'Rap', secondaryGenre: 'Pop', reach: 92, conv: 74, energy: 66, mood: 78 },
+        { title: 'In Da Club', artist: '50 Cent', genre: 'Rap', reach: 90, conv: 72, energy: 82, mood: 80 },
+        { title: 'Gold Digger', artist: 'Kanye West', genre: 'Rap', secondaryGenre: 'R&B', reach: 86, conv: 68, energy: 80, mood: 88 },
+        { title: 'm.A.A.d city', artist: 'Kendrick Lamar', genre: 'Rap', reach: 72, conv: 36, energy: 92, mood: 48 },
+        { title: 'Still D.R.E.', artist: 'Dr. Dre', genre: 'Rap', reach: 88, conv: 64, energy: 74, mood: 72 },
+        { title: 'Thuggin\'', artist: 'Freddie Gibbs & Madlib', genre: 'Rap', reach: 28, conv: 34, energy: 76, mood: 42 },
+        { title: 'B.O.B.', artist: 'OutKast', genre: 'Rap', reach: 38, conv: 22, energy: 98, mood: 82 },
+        { title: 'Da Mystery of Chessboxin\'', artist: 'Wu-Tang Clan', genre: 'Rap', reach: 32, conv: 28, energy: 78, mood: 36 },
+        { title: 'One Night', artist: 'Lil Yachty', genre: 'Rap', reach: 66, conv: 42, energy: 64, mood: 74 },
+        { title: 'F.N', artist: 'Lil Tjay', genre: 'Rap', reach: 68, conv: 58, energy: 66, mood: 38 },
+        { title: 'Turks', artist: 'NAV', genre: 'Rap', reach: 70, conv: 56, energy: 72, mood: 48 },
+        { title: 'LV Sandals', artist: 'EsDeeKid', genre: 'Rap', reach: 26, conv: 28, energy: 78, mood: 52 }
+      ];
+
+      const orbs = RAW_SONGS.map((s, idx) => ({
+        ...s,
+        id: idx,
+        x: mapCoord(s.reach),
+        y: GENRE_Y[s.genre] + ((idx % 3) - 1) * 3,
+        z: -mapCoord(s.conv),
+        radius: 2 + Math.pow(s.energy / 100, 1.8) * 32,
+        revealed: false,
+        rgb: moodToRGB(s.mood),
+        phase: idx * 1.37,
+        isBlackHole: false,
+        explodeProgress: 0,
+        explodeParticles: null,
+        screenX: 0,
+        screenY: 0,
+        screenR: 16,
+        depth: 0,
+        sliceGreyFactor: 0,
+        sliceAlpha: 1
+      }));
+
+      // Starfield points (kept subtle on pure black background)
+      const stars = [];
+      for (let i = 0; i < 260; i++) {
+        stars.push({
+          x: (Math.random() - 0.5) * 3200,
+          y: (Math.random() - 0.5) * 2600,
+          z: (Math.random() - 0.5) * 3200,
+          size: Math.random() * 1.4 + 0.6,
+          alpha: Math.random() * 0.45 + 0.12
+        });
+      }
+
+      // Camera & unified movement state
+      const cam = {
+        x: mapCoord(79),
+        y: GENRE_Y['Country'],
+        z: -mapCoord(75) + 260,
+        yaw: 0,
+        pitch: -0.04
+      };
+      let autopilot = null;
+      const CLICK_STEP_DISTANCE = 110;
+
+      // Hyper-slice state (always active)
+      const slice = {
+        active: true,
+        energy: 55,
+        mood: 55,
+        window: 12
+      };
+
+      // Build clickable right-edge Elevation Strip
+      const elevButtons = {};
+      const elevStats = {};
+      GENRE_LAYERS.forEach((layer) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'elev-btn';
+        btn.innerHTML =
+          `<div class="elev-btn-top"><span>${layer.name}</span><span class="elev-count">0/0</span></div>` +
+          `<div class="elev-bar-track"><div class="elev-bar-fill"></div></div>`;
+        btn.addEventListener('click', () => {
+          autopilot = { tx: cam.x, ty: layer.y, tz: cam.z };
+          showToast(`Layer: ${layer.name}`);
+        });
+        elevationStrip.appendChild(btn);
+        elevButtons[layer.name] = btn;
+        elevStats[layer.name] = {
+          countEl: btn.querySelector('.elev-count'),
+          fillEl: btn.querySelector('.elev-bar-fill')
+        };
+      });
+
+      function updateGenreProgressBars() {
+        for (const layer of GENRE_LAYERS) {
+          let total = 0;
+          let discovered = 0;
+          for (const orb of orbs) {
+            if (orb.genre === layer.name) {
+              total++;
+              if (orb.revealed) discovered++;
+            }
+          }
+          const pct = total > 0 ? Math.round((discovered / total) * 100) : 0;
+          const stat = elevStats[layer.name];
+          if (stat) {
+            stat.countEl.textContent = `${discovered}/${total}`;
+            stat.fillEl.style.width = `${pct}%`;
+          }
+        }
+      }
+      updateGenreProgressBars();
+
+      function getCurrentLayerIndex() {
+        let best = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < GENRE_LAYERS.length; i++) {
+          const d = Math.abs(cam.y - GENRE_LAYERS[i].y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = i;
+          }
+        }
+        return best;
+      }
+
+      function updateGenreHUD() {
+        const idx = getCurrentLayerIndex();
+        const curr = GENRE_LAYERS[idx];
+        const above = GENRE_LAYERS[idx + 1] || null;
+        const below = GENRE_LAYERS[idx - 1] || null;
+        genreCurrentText.textContent = curr.name.toUpperCase();
+        genreAboveBtn.textContent = above ? `▲ ${above.name}` : '▲ TOP LAYER';
+        genreAboveBtn.disabled = !above;
+        genreAboveBtn.onclick = above ? () => { autopilot = { tx: cam.x, ty: above.y, tz: cam.z }; } : null;
+        genreBelowBtn.textContent = below ? `▼ ${below.name}` : '▼ BASE LAYER';
+        genreBelowBtn.disabled = !below;
+        genreBelowBtn.onclick = below ? () => { autopilot = { tx: cam.x, ty: below.y, tz: cam.z }; } : null;
+
+        GENRE_LAYERS.forEach((l) => {
+          elevButtons[l.name].classList.toggle('active', l.idx === idx);
+        });
+      }
+
+      // Toast helper
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+      }
+
+      // Hyper-slice UI listeners
+      function updateSliceUI() {
+        moodMeta.textContent = slice.mood;
+      }
+      moodSlider.addEventListener('input', (e) => {
+        slice.mood = Number(e.target.value);
+        updateSliceUI();
+      });
+      updateSliceUI();
+
+      // Mouse / Touch drag look, click-to-move-forward, and orb click
+      let isDragging = false;
+      let dragMoved = false;
+      let lastPX = 0;
+      let lastPY = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        dragMoved = false;
+        lastPX = e.clientX;
+        lastPY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - lastPX;
+        const dy = e.clientY - lastPY;
+        if (Math.hypot(dx, dy) > 2) dragMoved = true;
+        lastPX = e.clientX;
+        lastPY = e.clientY;
+        cam.yaw += dx * 0.0045;
+        cam.pitch = Math.max(-1.15, Math.min(1.15, cam.pitch - dy * 0.0045));
+      });
+      canvas.addEventListener('pointerup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (!dragMoved) handleCanvasClick(e.clientX, e.clientY);
+      });
+      canvas.addEventListener('pointercancel', () => { isDragging = false; });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        autopilot = null;
+        const step = e.deltaY * 0.45;
+        cam.x += Math.sin(cam.yaw) * -step;
+        cam.z += Math.cos(cam.yaw) * -step;
+      }, { passive: false });
+
+      // 2D Minimap (Reach vs. Conventionalism) — view-only (click-to-fly removed)
+      const MM_BOUND = 900;
+
+      function drawMinimap() {
+        const mw = minimapCanvas.width;
+        const mh = minimapCanvas.height;
+        mmCtx.clearRect(0, 0, mw, mh);
+
+        // Crosshair axes
+        mmCtx.strokeStyle = 'rgba(255,255,255,0.12)';
+        mmCtx.lineWidth = 1;
+        mmCtx.beginPath();
+        mmCtx.moveTo(mw / 2, 0);
+        mmCtx.lineTo(mw / 2, mh);
+        mmCtx.moveTo(0, mh / 2);
+        mmCtx.lineTo(mw, mh / 2);
+        mmCtx.stroke();
+
+        // Axis labels on 2D minimap
+        mmCtx.save();
+        mmCtx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+        mmCtx.fillStyle = 'rgba(210,218,235,0.65)';
+        mmCtx.textBaseline = 'middle';
+        mmCtx.textAlign = 'left';
+        mmCtx.fillText('-REACH', 6, mh / 2 - 7);
+        mmCtx.textAlign = 'right';
+        mmCtx.fillText('+REACH', mw - 6, mh / 2 - 7);
+        mmCtx.textAlign = 'center';
+        mmCtx.textBaseline = 'top';
+        mmCtx.fillText('+CONV', mw / 2, 5);
+        mmCtx.textBaseline = 'bottom';
+        mmCtx.fillText('-CONV', mw / 2, mh - 5);
+        mmCtx.restore();
+
+        const currLayer = GENRE_LAYERS[getCurrentLayerIndex()];
+        const toMMX = (wx) => ((wx / MM_BOUND) * 0.5 + 0.5) * mw;
+        const toMMY = (wz) => ((wz / MM_BOUND) * 0.5 + 0.5) * mh;
+
+        // Dots for songs in current genre layer (always shown regardless of slider values)
+        for (const orb of orbs) {
+          if (orb.genre !== currLayer.name) continue;
+          const x = toMMX(orb.x);
+          const y = toMMY(orb.z);
+          const isSelected = activeOrb && activeOrb.id === orb.id;
+          const dotR = 2.6 + (orb.energy / 100) * 3.0;
+
+          if (isSelected) {
+            mmCtx.strokeStyle = orb.revealed
+              ? `rgba(${orb.rgb[0]},${orb.rgb[1]},${orb.rgb[2]},0.95)`
+              : '#f4ff00';
+            mmCtx.lineWidth = 2;
+            mmCtx.beginPath();
+            mmCtx.arc(x, y, dotR + 3.5, 0, Math.PI * 2);
+            mmCtx.stroke();
+          }
+
+          if (orb.revealed) {
+            mmCtx.fillStyle = `rgba(${orb.rgb[0]},${orb.rgb[1]},${orb.rgb[2]},1)`;
+          } else {
+            mmCtx.fillStyle = isSelected ? 'rgba(244,255,0,0.45)' : 'rgba(148,163,184,0.85)';
+          }
+          mmCtx.beginPath();
+          mmCtx.arc(x, y, dotR, 0, Math.PI * 2);
+          mmCtx.fill();
+        }
+
+        // Player position & facing wedge
+        const px = toMMX(cam.x);
+        const py = toMMY(cam.z);
+        const fx = Math.sin(cam.yaw);
+        const fz = -Math.cos(cam.yaw);
+        mmCtx.strokeStyle = 'rgba(244,255,0,0.45)';
+        mmCtx.lineWidth = 1.5;
+        mmCtx.beginPath();
+        mmCtx.moveTo(px, py);
+        mmCtx.lineTo(px + fx * 18, py + fz * 18);
+        mmCtx.stroke();
+
+        mmCtx.fillStyle = '#f4ff00';
+        mmCtx.beginPath();
+        mmCtx.arc(px, py, 3.8, 0, Math.PI * 2);
+        mmCtx.fill();
+      }
+
+      // 3D Projection
+      function project(wx, wy, wz) {
+        const dx = wx - cam.x;
+        const dy = wy - cam.y;
+        const dz = wz - cam.z;
+        const cy = Math.cos(-cam.yaw);
+        const sy = Math.sin(-cam.yaw);
+        const rx = dx * cy - dz * sy;
+        const rz0 = dx * sy + dz * cy;
+        const cp = Math.cos(-cam.pitch);
+        const sp = Math.sin(-cam.pitch);
+        const ry = dy * cp - rz0 * sp;
+        const rz = dy * sp + rz0 * cp;
+        const depth = -rz;
+        if (depth <= 8) return null;
+        const fov = Math.min(W, H) * 0.78;
+        const scale = fov / depth;
+        return {
+          x: W * 0.5 + rx * scale,
+          y: H * 0.5 - ry * scale,
+          scale,
+          depth
+        };
+      }
+
+      function drawGrid() {
+        const gridY = FLOOR_GRID_Y;
+        const steps = 16;
+        ctx.save();
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= steps; i++) {
+          const t = -WORLD_HALF + (i / steps) * WORLD_HALF * 2;
+          const p1 = project(t, gridY, -WORLD_HALF);
+          const p2 = project(t, gridY, WORLD_HALF);
+          if (p1 && p2) {
+            const fog = fogFactor((p1.depth + p2.depth) * 0.5);
+            if (fog > 0.02) {
+              ctx.strokeStyle = `rgba(255, 255, 255, ${0.08 * fog})`;
+              ctx.beginPath();
+              ctx.moveTo(p1.x, p1.y);
+              ctx.lineTo(p2.x, p2.y);
+              ctx.stroke();
+            }
+          }
+          const q1 = project(-WORLD_HALF, gridY, t);
+          const q2 = project(WORLD_HALF, gridY, t);
+          if (q1 && q2) {
+            const fog = fogFactor((q1.depth + q2.depth) * 0.5);
+            if (fog > 0.02) {
+              ctx.strokeStyle = `rgba(255, 255, 255, ${0.08 * fog})`;
+              ctx.beginPath();
+              ctx.moveTo(q1.x, q1.y);
+              ctx.lineTo(q2.x, q2.y);
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawGenreLayers() {
+        const ringR = WORLD_HALF * 0.96;
+        const segs = 48;
+        for (const layer of GENRE_LAYERS) {
+          const isNear = Math.abs(cam.y - layer.y) <= 55;
+          ctx.save();
+          ctx.lineWidth = isNear ? 1.4 : 0.85;
+          ctx.setLineDash([5, 7]);
+          for (let i = 0; i < segs; i++) {
+            const a1 = (i / segs) * Math.PI * 2;
+            const a2 = ((i + 1) / segs) * Math.PI * 2;
+            const p1 = project(Math.cos(a1) * ringR, layer.y, Math.sin(a1) * ringR);
+            const p2 = project(Math.cos(a2) * ringR, layer.y, Math.sin(a2) * ringR);
+            if (p1 && p2) {
+              const fog = fogFactor((p1.depth + p2.depth) * 0.5);
+              if (fog > 0.02) {
+                ctx.strokeStyle = isNear
+                  ? `rgba(244, 255, 0, ${0.34 * fog})`
+                  : `rgba(255, 255, 255, ${0.08 * fog})`;
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                ctx.stroke();
+              }
+            }
+          }
+          ctx.restore();
+
+          const lp = project(ringR * 1.04, layer.y, 0);
+          if (lp) {
+            const fog = fogFactor(lp.depth);
+            if (fog > 0.04) {
+              ctx.save();
+              ctx.globalAlpha = (isNear ? 0.95 : 0.38) * fog;
+              ctx.font = `${isNear ? '700' : '600'} 10px ui-monospace, SFMono-Regular, Menlo, monospace`;
+              ctx.fillStyle = isNear ? '#f4ff00' : '#c8d4f0';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(layer.name.toUpperCase(), lp.x + 6, lp.y);
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      const AXIS_DEFS = [
+        {
+          neg: { x: 0, y: -1100, z: 0, label: '− LESS LYRICAL' },
+          pos: { x: 0, y:  1100, z: 0, label: '+ MORE LYRICAL' }
+        },
+        {
+          neg: { x: -860, y: 0, z: 0, label: '− LESS REACH' },
+          pos: { x:  860, y: 0, z: 0, label: '+ MORE REACH' }
+        },
+        {
+          neg: { x: 0, y: 0, z: -860, label: '+ MORE CONVENTIONAL' },
+          pos: { x: 0, y: 0, z:  860, label: '− LESS CONVENTIONAL' }
+        }
+      ];
+
+      function drawAxisArrow(from, to) {
+        const ang = Math.atan2(to.y - from.y, to.x - from.x);
+        const len = 7;
+        ctx.beginPath();
+        ctx.moveTo(to.x, to.y);
+        ctx.lineTo(to.x - Math.cos(ang - 0.5) * len, to.y - Math.sin(ang - 0.5) * len);
+        ctx.moveTo(to.x, to.y);
+        ctx.lineTo(to.x - Math.cos(ang + 0.5) * len, to.y - Math.sin(ang + 0.5) * len);
+        ctx.stroke();
+      }
+
+      function drawAxes() {
+        for (const axis of AXIS_DEFS) {
+          const pNeg = project(axis.neg.x, axis.neg.y, axis.neg.z);
+          const pPos = project(axis.pos.x, axis.pos.y, axis.pos.z);
+          if (pNeg && pPos) {
+            const fog = fogFactor((pNeg.depth + pPos.depth) * 0.5);
+            if (fog > 0.02) {
+              ctx.save();
+              ctx.strokeStyle = `rgba(255, 255, 255, ${0.22 * fog})`;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 6]);
+              ctx.beginPath();
+              ctx.moveTo(pNeg.x, pNeg.y);
+              ctx.lineTo(pPos.x, pPos.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              drawAxisArrow(pNeg, pPos);
+              drawAxisArrow(pPos, pNeg);
+              ctx.restore();
+            }
+          }
+
+          [axis.neg, axis.pos].forEach((end) => {
+            const p = project(end.x, end.y, end.z);
+            if (!p) return;
+            const fog = fogFactor(p.depth);
+            if (fog <= 0.04) return;
+            const alpha = Math.max(0.05, Math.min(0.95, fog));
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+            const tw = ctx.measureText(end.label).width;
+            const bw = tw + 14;
+            const bh = 20;
+            ctx.fillStyle = 'rgba(12, 14, 20, 0.78)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#e2e8f0';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(end.label, p.x, p.y + 0.5);
+            ctx.restore();
+          });
+        }
+      }
+
+      // Orb clicking & Guessing Panel
+      let activeOrb = null;
+      let audioCtx = null;
+
+      function moveForwardStep() {
+        const fx = Math.sin(cam.yaw) * Math.cos(cam.pitch);
+        const fy = Math.sin(cam.pitch);
+        const fz = -Math.cos(cam.yaw) * Math.cos(cam.pitch);
+        autopilot = {
+          tx: Math.max(-980, Math.min(980, cam.x + fx * CLICK_STEP_DISTANCE)),
+          ty: Math.max(-Y_MAX_BOUND, Math.min(Y_MAX_BOUND, cam.y + fy * CLICK_STEP_DISTANCE)),
+          tz: Math.max(-980, Math.min(980, cam.z + fz * CLICK_STEP_DISTANCE))
+        };
+      }
+
+      function handleCanvasClick(cx, cy) {
+        let hit = null;
+        let bestDist = Infinity;
+        for (const orb of lastVisibleOrbs) {
+          const hitR = orb.secondaryGenre ? orb.screenR * 1.45 : orb.screenR * 1.25;
+          const d = Math.hypot(cx - orb.screenX, cy - orb.screenY);
+          if (d <= Math.max(18, hitR) && d < bestDist) {
+            bestDist = d;
+            hit = orb;
+          }
+        }
+        if (hit) {
+          if (hit.isBlackHole && hit.secondaryGenre) {
+            openBridgeView(hit);
+          } else {
+            openGuessPanel(hit);
+          }
+        } else {
+          moveForwardStep();
+        }
+      }
+
+      // Genre Bridge View state (in-between songs live strictly here, not in the main 3D view)
+      let activeBridgeOrb = null;
+      let bridgeNodes = [];
+      let bridgeTravel = 0; // 0 = bottom (current genre), 1 = top (2nd genre)
+
+      function buildBridgeNodes(orb) {
+        const g1 = orb.genre;
+        const g2 = orb.secondaryGenre;
+        const key = [g1, g2].sort().join('::');
+        const customBlends = {
+          'Country::Folk': [
+            { title: 'Wagon Wheel', artist: 'Old Crow Medicine Show', reach: 72, conv: 78, energy: 64, mood: 82 },
+            { title: 'Fast Car', artist: 'Tracy Chapman', reach: 84, conv: 70, energy: 52, mood: 48 },
+            { title: 'Feathered Indians', artist: 'Tyler Childers', reach: 54, conv: 62, energy: 58, mood: 66 },
+            { title: 'Big Black Car', artist: 'Gregory Alan Isakov', reach: 42, conv: 48, energy: 30, mood: 34 }
+          ],
+          'Country::R&B': [
+            { title: 'Tennessee Whiskey', artist: 'Chris Stapleton', reach: 78, conv: 70, energy: 34, mood: 44 },
+            { title: 'Daddy Lessons', artist: 'Beyonce', reach: 70, conv: 58, energy: 74, mood: 68 },
+            { title: 'Old Town Road', artist: 'Lil Nas X', reach: 94, conv: 64, energy: 76, mood: 82 },
+            { title: 'Midnight Train to Georgia', artist: 'Gladys Knight', reach: 80, conv: 76, energy: 54, mood: 62 }
+          ],
+          'Country::Rock': [
+            { title: 'Hurt', artist: 'Johnny Cash', reach: 76, conv: 54, energy: 20, mood: 10 },
+            { title: 'Simple Man', artist: 'Lynyrd Skynyrd', reach: 82, conv: 68, energy: 66, mood: 58 },
+            { title: 'Whipping Post', artist: 'Allman Brothers Band', reach: 64, conv: 52, energy: 80, mood: 46 },
+            { title: 'Everlong', artist: 'Foo Fighters', reach: 88, conv: 66, energy: 86, mood: 72 }
+          ],
+          'EDM::House': [
+            { title: 'One More Time', artist: 'Daft Punk', reach: 88, conv: 62, energy: 86, mood: 94 },
+            { title: 'Innerbloom', artist: 'RUFUS DU SOL', reach: 58, conv: 44, energy: 56, mood: 52 },
+            { title: 'I Remember', artist: 'deadmau5 & Kaskade', reach: 62, conv: 52, energy: 72, mood: 58 },
+            { title: 'Turn On The Lights again..', artist: 'Fred again..', reach: 66, conv: 50, energy: 88, mood: 76 }
+          ],
+          'EDM::Pop': [
+            { title: 'Titanium', artist: 'David Guetta', reach: 92, conv: 80, energy: 88, mood: 76 },
+            { title: 'Clarity', artist: 'Zedd', reach: 82, conv: 74, energy: 84, mood: 70 },
+            { title: 'Closer', artist: 'The Chainsmokers', reach: 94, conv: 84, energy: 78, mood: 74 },
+            { title: 'Don\'t Let Me Down', artist: 'The Chainsmokers', reach: 88, conv: 78, energy: 86, mood: 68 }
+          ],
+          'Pop::Rock': [
+            { title: 'Dreams', artist: 'Fleetwood Mac', reach: 88, conv: 70, energy: 48, mood: 60 },
+            { title: 'Mr. Brightside', artist: 'The Killers', reach: 92, conv: 66, energy: 90, mood: 78 },
+            { title: 'Take On Me', artist: 'a-ha', reach: 90, conv: 76, energy: 84, mood: 88 },
+            { title: 'Somebody Told Me', artist: 'The Killers', reach: 80, conv: 64, energy: 88, mood: 72 }
+          ],
+          'Metal::Rock': [
+            { title: 'Paranoid', artist: 'Black Sabbath', reach: 78, conv: 58, energy: 88, mood: 64 },
+            { title: 'Crazy Train', artist: 'Ozzy Osbourne', reach: 86, conv: 62, energy: 92, mood: 80 },
+            { title: 'Ace of Spades', artist: 'Motorhead', reach: 74, conv: 54, energy: 94, mood: 70 },
+            { title: 'No One Knows', artist: 'Queens of the Stone Age', reach: 76, conv: 58, energy: 84, mood: 62 }
+          ],
+          'Hip-Hop::Pop': [
+            { title: 'Ms. Jackson', artist: 'OutKast', reach: 84, conv: 62, energy: 74, mood: 76 },
+            { title: 'Empire State of Mind', artist: 'JAY-Z', reach: 90, conv: 78, energy: 76, mood: 80 },
+            { title: 'Hey Ya!', artist: 'OutKast', reach: 92, conv: 72, energy: 90, mood: 94 },
+            { title: 'Stronger', artist: 'Kanye West', reach: 88, conv: 70, energy: 86, mood: 82 }
+          ],
+          'Hip-Hop::Jazz': [
+            { title: 'Electric Relaxation', artist: 'A Tribe Called Quest', reach: 54, conv: 44, energy: 42, mood: 58 },
+            { title: 'They Reminisce Over You', artist: 'Pete Rock & CL Smooth', reach: 58, conv: 52, energy: 54, mood: 66 },
+            { title: 'Alright', artist: 'Kendrick Lamar', reach: 80, conv: 42, energy: 80, mood: 64 },
+            { title: 'Luv (sic)', artist: 'Nujabes', reach: 44, conv: 40, energy: 46, mood: 62 }
+          ]
+        };
+
+        const raw = customBlends[key] || [
+          { title: `${g1} Echoes`, artist: `${g1} × ${g2}`, reach: Math.max(20, orb.reach - 10), conv: Math.max(20, orb.conv - 6), energy: Math.max(15, orb.energy - 8), mood: Math.max(15, orb.mood - 12) },
+          { title: `${orb.title} (Bridge Mix)`, artist: orb.artist, reach: orb.reach, conv: orb.conv, energy: orb.energy, mood: orb.mood },
+          { title: `Halfway to ${g2}`, artist: `${g1} / ${g2}`, reach: Math.min(95, orb.reach + 4), conv: Math.min(95, orb.conv + 4), energy: Math.min(95, orb.energy + 6), mood: Math.min(95, orb.mood + 8) },
+          { title: `${g2} Horizon`, artist: `${g2} × ${g1}`, reach: Math.min(95, orb.reach - 4), conv: Math.min(95, orb.conv + 8), energy: Math.min(95, orb.energy + 10), mood: Math.min(95, orb.mood + 14) }
+        ];
+
+        const ratios = [0.22, 0.42, 0.62, 0.80];
+        return raw.map((item, i) => ({
+          ...item,
+          id: 10000 + i,
+          genre: g1,
+          secondaryGenre: g2,
+          blend: ratios[i] || (i + 1) / (raw.length + 1),
+          xOffset: (i % 2 === 0 ? -1 : 1) * (0.12 + (i % 3) * 0.04),
+          revealed: false,
+          rgb: moodToRGB(item.mood),
+          sx: 0,
+          sy: 0,
+          sr: 16
+        }));
+      }
+
+      function openBridgeView(orb) {
+        activeBridgeOrb = orb;
+        bridgeNodes = buildBridgeNodes(orb);
+        bridgeTravel = 0;
+        bridgeTitle.textContent = `${orb.genre.toUpperCase()}  →  ${orb.secondaryGenre.toUpperCase()}`;
+        bridgePct.textContent = '0%';
+        bridgeOverlay.classList.add('open');
+        closeGuessPanel();
+        drawBridgeView();
+      }
+
+      function closeBridgeView() {
+        bridgeOverlay.classList.remove('open');
+        activeBridgeOrb = null;
+        closeGuessPanel();
+      }
+      bridgeCloseBtn.addEventListener('click', closeBridgeView);
+
+      bridgeCanvas.addEventListener('wheel', (e) => {
+        if (!activeBridgeOrb) return;
+        e.preventDefault();
+        bridgeTravel = Math.max(0, Math.min(1, bridgeTravel - e.deltaY * 0.0008));
+        bridgePct.textContent = `${Math.round(bridgeTravel * 100)}%`;
+        drawBridgeView();
+      }, { passive: false });
+
+      bridgeCanvas.addEventListener('click', (e) => {
+        if (!activeBridgeOrb) return;
+        const cx = e.clientX;
+        const cy = e.clientY;
+        let hit = null;
+        let best = Infinity;
+        for (const node of bridgeNodes) {
+          const d = Math.hypot(cx - node.sx, cy - node.sy);
+          if (d <= Math.max(22, node.sr * 1.4) && d < best) {
+            best = d;
+            hit = node;
+          }
+        }
+        if (hit) {
+          bridgeTravel = hit.blend;
+          bridgePct.textContent = `${Math.round(bridgeTravel * 100)}%`;
+          drawBridgeView();
+          openGuessPanel(hit);
+        }
+      });
+
+      function drawBridgeView() {
+        if (!activeBridgeOrb) return;
+        bCtx.clearRect(0, 0, W, H);
+
+        const bottomY = H - 88;
+        const topY = 104;
+        const centerX = W * 0.5;
+        const grad = bCtx.createLinearGradient(0, bottomY, 0, topY);
+        grad.addColorStop(0, 'rgba(27, 36, 52, 0.9)');
+        grad.addColorStop(0.5, 'rgba(92, 42, 108, 0.55)');
+        grad.addColorStop(1, 'rgba(255, 0, 153, 0.9)');
+
+        // Vertical bridge spine
+        bCtx.save();
+        bCtx.strokeStyle = grad;
+        bCtx.lineWidth = 3;
+        bCtx.setLineDash([6, 8]);
+        bCtx.beginPath();
+        bCtx.moveTo(centerX, bottomY);
+        bCtx.lineTo(centerX, topY);
+        bCtx.stroke();
+        bCtx.setLineDash([]);
+        bCtx.restore();
+
+        // Bottom endpoint (Current Genre)
+        drawEndpointStar(centerX, bottomY, 22, [100, 165, 255], activeBridgeOrb.genre.toUpperCase(), 'START');
+        // Top endpoint (2nd Genre)
+        drawEndpointStar(centerX, topY, 22, [255, 0, 153], activeBridgeOrb.secondaryGenre.toUpperCase(), 'DESTINATION');
+
+        // Traveler marker along the spine
+        const travelY = bottomY + (topY - bottomY) * bridgeTravel;
+        bCtx.save();
+        bCtx.fillStyle = '#f4ff00';
+        bCtx.beginPath();
+        bCtx.arc(centerX, travelY, 5, 0, Math.PI * 2);
+        bCtx.fill();
+        bCtx.restore();
+
+        // In-between blend songs (only visible inside this bridge view)
+        for (const node of bridgeNodes) {
+          const y = bottomY + (topY - bottomY) * node.blend;
+          const x = centerX + node.xOffset * Math.min(W, 560);
+          const distFromTravel = Math.abs(node.blend - bridgeTravel);
+          const highlight = distFromTravel < 0.16;
+          node.sx = x;
+          node.sy = y;
+          node.sr = highlight ? 20 : 15;
+
+          // Subtle connector to the spine
+          bCtx.save();
+          bCtx.strokeStyle = `rgba(255,255,255,${highlight ? 0.45 : 0.16})`;
+          bCtx.lineWidth = 1;
+          bCtx.beginPath();
+          bCtx.moveTo(centerX, y);
+          bCtx.lineTo(x, y);
+          bCtx.stroke();
+          bCtx.restore();
+
+          // Glow + core
+          const r = node.sr;
+          const aura = bCtx.createRadialGradient(x, y, r * 0.1, x, y, r * 2.2);
+          aura.addColorStop(0, `rgba(${node.rgb[0]},${node.rgb[1]},${node.rgb[2]},${highlight ? 0.85 : 0.55})`);
+          aura.addColorStop(1, `rgba(${node.rgb[0]},${node.rgb[1]},${node.rgb[2]},0)`);
+          bCtx.fillStyle = aura;
+          bCtx.beginPath();
+          bCtx.arc(x, y, r * 2.2, 0, Math.PI * 2);
+          bCtx.fill();
+
+          const core = bCtx.createRadialGradient(x, y, 0, x, y, r * 0.72);
+          core.addColorStop(0, 'rgba(255,255,255,0.6)');
+          core.addColorStop(0.35, `rgba(${node.rgb[0]},${node.rgb[1]},${node.rgb[2]},1)`);
+          core.addColorStop(1, `rgba(${node.rgb[0]},${node.rgb[1]},${node.rgb[2]},0)`);
+          bCtx.fillStyle = core;
+          bCtx.beginPath();
+          bCtx.arc(x, y, r * 0.72, 0, Math.PI * 2);
+          bCtx.fill();
+
+          // Alignment % label + revealed title
+          bCtx.save();
+          bCtx.textAlign = node.xOffset < 0 ? 'right' : 'left';
+          bCtx.textBaseline = 'middle';
+          const lx = x + (node.xOffset < 0 ? -r - 10 : r + 10);
+          bCtx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          bCtx.fillStyle = highlight ? '#f4ff00' : 'rgba(210,218,235,0.78)';
+          bCtx.fillText(`${Math.round(node.blend * 100)}% ${activeBridgeOrb.secondaryGenre}`, lx, y - 6);
+          if (node.revealed) {
+            bCtx.font = '700 12px Inter, sans-serif';
+            bCtx.fillStyle = '#ffffff';
+            bCtx.fillText(node.title, lx, y + 8);
+          } else {
+            bCtx.font = '600 10px Inter, sans-serif';
+            bCtx.fillStyle = 'rgba(255,255,255,0.5)';
+            bCtx.fillText('Click to identify', lx, y + 8);
+          }
+          bCtx.restore();
+        }
+      }
+
+      function drawEndpointStar(x, y, r, rgb, label, sub) {
+        const g = bCtx.createRadialGradient(x, y, r * 0.1, x, y, r * 2.4);
+        g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.9)`);
+        g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        bCtx.fillStyle = g;
+        bCtx.beginPath();
+        bCtx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+        bCtx.fill();
+
+        const core = bCtx.createRadialGradient(x, y, 0, x, y, r * 0.8);
+        core.addColorStop(0, 'rgba(255,255,255,0.65)');
+        core.addColorStop(0.4, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},1)`);
+        core.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        bCtx.fillStyle = core;
+        bCtx.beginPath();
+        bCtx.arc(x, y, r * 0.8, 0, Math.PI * 2);
+        bCtx.fill();
+
+        bCtx.save();
+        bCtx.textAlign = 'center';
+        bCtx.fillStyle = '#fff';
+        bCtx.font = '800 13px Inter, sans-serif';
+        bCtx.fillText(label, x, y + (sub === 'START' ? r + 18 : -r - 12));
+        bCtx.restore();
+      }
+
+      function openGuessPanel(orb) {
+        activeOrb = orb;
+        gpTitle.textContent = orb.revealed ? orb.title.toUpperCase() : 'IDENTIFY TRACK';
+        gpGenreBadge.textContent = orb.secondaryGenre
+          ? `Genre: ${orb.genre} / ${orb.secondaryGenre}`
+          : `Genre: ${orb.genre}`;
+        gpReach.textContent = orb.reach;
+        gpConv.textContent = orb.conv;
+        gpEnergy.textContent = orb.energy;
+        gpMood.textContent = orb.mood;
+        gpInput.value = orb.revealed ? orb.title : '';
+        gpFeedback.textContent = orb.revealed ? `Artist: ${orb.artist}` : '';
+        gpAudioLabel.textContent = orb.revealed ? `${orb.artist} — ${orb.title}` : 'Synth preview ready';
+        guessPanel.classList.add('open');
+        gpInput.focus();
+        playTrackPreview(orb);
+      }
+
+      function closeGuessPanel() {
+        guessPanel.classList.remove('open');
+        stopAudioPreview();
+        activeOrb = null;
+      }
+      gpClose.addEventListener('click', closeGuessPanel);
+
+      // Public iTunes Search Preview API (no JWT required) with Web Audio synth fallback
+      let previewAudio = null;
+      let isSynthPlaying = false;
+      let synthEndTimer = null;
+      const previewCache = new Map();
+
+      function stopAudioPreview() {
+        if (previewAudio) {
+          try {
+            previewAudio.pause();
+            previewAudio.currentTime = 0;
+          } catch (_) {}
+          previewAudio = null;
+        }
+        if (synthEndTimer) {
+          clearTimeout(synthEndTimer);
+          synthEndTimer = null;
+        }
+        isSynthPlaying = false;
+        gpPlayBtn.textContent = '▶ PLAY';
+      }
+
+      function fetchItunesPreview(orb) {
+        const key = `${orb.title} ${orb.artist}`;
+        if (previewCache.has(key)) return Promise.resolve(previewCache.get(key));
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(key)}&entity=song&limit=1`;
+        return fetch(url)
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            const track = data && Array.isArray(data.results) && data.results[0];
+            const info = track && track.previewUrl
+              ? { url: track.previewUrl, trackName: track.trackName, artistName: track.artistName }
+              : null;
+            previewCache.set(key, info);
+            return info;
+          })
+          .catch(() => null);
+      }
+
+      async function playTrackPreview(orb) {
+        if (previewAudio && !previewAudio.paused) {
+          stopAudioPreview();
+          gpAudioLabel.textContent = 'Paused';
+          return;
+        }
+        stopAudioPreview();
+        gpAudioLabel.textContent = 'Loading iTunes preview...';
+        gpPlayBtn.textContent = '■ STOP';
+
+        const track = await fetchItunesPreview(orb);
+
+        if (track && track.url) {
+          try {
+            previewAudio = new Audio(track.url);
+            previewAudio.volume = 0.75;
+            previewAudio.onended = () => {
+              gpPlayBtn.textContent = '▶ PLAY';
+              gpAudioLabel.textContent = 'Preview finished';
+            };
+            await previewAudio.play();
+            gpAudioLabel.textContent = orb.revealed
+              ? `iTunes Preview: ${track.trackName || orb.title}`
+              : 'Playing preview...';
+            return;
+          } catch (_) {
+            // Fall through to synth below
+          }
+        }
+
+        playSynthPreview(orb);
+      }
+
+      function playSynthPreview(orb) {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const baseFreq = 180 + (orb.mood / 100) * 260;
+          const notes = [baseFreq, baseFreq * 1.25, baseFreq * 1.5, baseFreq * 1.25];
+          const dur = 0.28 + (1 - orb.energy / 100) * 0.22;
+          notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = orb.energy > 65 ? 'sawtooth' : 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * dur * 0.85);
+            gain.gain.setValueAtTime(0.001, now + i * dur * 0.85);
+            gain.gain.exponentialRampToValueAtTime(0.12, now + i * dur * 0.85 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * dur * 0.85 + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * dur * 0.85);
+            osc.stop(now + i * dur * 0.85 + dur + 0.02);
+          });
+          gpAudioLabel.textContent = orb.revealed
+            ? `Synth signature: ${orb.title}`
+            : 'Playing synth preview...';
+          isSynthPlaying = true;
+          synthEndTimer = setTimeout(() => {
+            isSynthPlaying = false;
+            synthEndTimer = null;
+            if (!previewAudio) gpPlayBtn.textContent = '▶ PLAY';
+          }, notes.length * dur * 850 + 200);
+        } catch (_) {
+          gpAudioLabel.textContent = 'Audio unavailable';
+          gpPlayBtn.textContent = '▶ PLAY';
+        }
+      }
+
+      gpPlayBtn.addEventListener('click', () => {
+        if (activeOrb) playTrackPreview(activeOrb);
+      });
+
+      function normalizeText(s) {
+        return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      }
+
+      function triggerBlackHoleExplosion(orb) {
+        if (!orb.secondaryGenre || orb.isBlackHole) return;
+        orb.isBlackHole = true;
+        orb.explodeProgress = 0.001;
+        orb.explodeParticles = [];
+        for (let i = 0; i < 38; i++) {
+          const ang = (i / 38) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+          const speed = 1.1 + Math.random() * 2.6;
+          const tint = i % 3 === 0 ? [255, 110, 180] : (i % 3 === 1 ? [255, 224, 170] : orb.rgb);
+          orb.explodeParticles.push({
+            ang,
+            speed,
+            size: 1.5 + Math.random() * 3.0,
+            rgb: tint
+          });
+        }
+        showToast(`Supernova! ${orb.genre} / ${orb.secondaryGenre} Black Hole formed`);
+      }
+
+      function submitGuess() {
+        if (!activeOrb) return;
+        const g = normalizeText(gpInput.value);
+        const t = normalizeText(activeOrb.title);
+        if (!g) return;
+        if (g === t || (g.length >= 4 && (t.includes(g) || g.includes(t)))) {
+          activeOrb.revealed = true;
+          gpTitle.textContent = activeOrb.title.toUpperCase();
+          gpFeedback.textContent = `✓ Correct! ${activeOrb.artist} — ${activeOrb.title}`;
+          gpFeedback.style.color = '#f4ff00';
+          if (activeOrb.secondaryGenre) {
+            triggerBlackHoleExplosion(activeOrb);
+          } else {
+            showToast(`Discovered: ${activeOrb.title}`);
+          }
+          updateGenreProgressBars();
+        } else {
+          gpFeedback.textContent = 'Not quite — try listening again!';
+          gpFeedback.style.color = '#ff8a8a';
+        }
+      }
+      gpSubmit.addEventListener('click', submitGuess);
+      gpInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitGuess();
+      });
+
+      // Movement & render loop
+      let lastTime = performance.now();
+      let lastVisibleOrbs = [];
+
+      function updateCamera(dt) {
+        if (autopilot) {
+          const ease = Math.min(1, dt * 6);
+          cam.x += (autopilot.tx - cam.x) * ease;
+          cam.y += (autopilot.ty - cam.y) * ease;
+          cam.z += (autopilot.tz - cam.z) * ease;
+          if (Math.hypot(autopilot.tx - cam.x, autopilot.ty - cam.y, autopilot.tz - cam.z) < 2) {
+            autopilot = null;
+          }
+        }
+        cam.x = Math.max(-980, Math.min(980, cam.x));
+        cam.y = Math.max(-Y_MAX_BOUND, Math.min(Y_MAX_BOUND, cam.y));
+        cam.z = Math.max(-980, Math.min(980, cam.z));
+      }
+
+      function drawOrbBody(x, y, r, rgb, alpha, breath, energyNorm, isRevealed) {
+        // Apply subtle radius pulse when the song is playing
+        r = r * (1 + breath * 0.28);
+        // Compute a bright, hue-tinted hot core
+        const hotR = Math.min(255, Math.round(rgb[0] * 0.28 + 255 * 0.72));
+        const hotG = Math.min(255, Math.round(rgb[1] * 0.28 + 255 * 0.72));
+        const hotB = Math.min(255, Math.round(rgb[2] * 0.28 + 255 * 0.72));
+
+        ctx.save();
+        // Pure additive light compositing — eliminates any "solid/plastic sphere" edge
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1. Wide atmospheric nebula/scatter glow (smooth exponential falloff)
+        const outerR = r * 3.6;
+        const outer = ctx.createRadialGradient(x, y, 0, x, y, outerR);
+        const outerA = (0.14 + energyNorm * 0.12 + breath * 0.16) * alpha;
+        outer.addColorStop(0.50, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${outerA * 0.12})`);
+        outer.addColorStop(0.78, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${outerA * 0.02})`);
+        outer.addColorStop(1.0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        ctx.fillStyle = outer;
+        ctx.beginPath();
+        ctx.arc(x, y, outerR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Mid-corona ionized bloom
+        const midR = r * 1.55;
+        const mid = ctx.createRadialGradient(x, y, 0, x, y, midR);
+        mid.addColorStop(0.0, `rgba(${hotR},${hotG},${hotB},${Math.min(1, alpha * 0.72)})`);
+        mid.addColorStop(0.28, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${Math.min(1, alpha * 0.46)})`);
+        mid.addColorStop(0.62, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha * 0.10})`);
+        mid.addColorStop(1.0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        ctx.fillStyle = mid;
+        ctx.beginPath();
+        ctx.arc(x, y, midR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3. Soft, incandescent star core (no dark edge, dissolves smoothly to 0)
+        const coreR = r * 0.72;
+        const core = ctx.createRadialGradient(x, y, 0, x, y, coreR);
+        core.addColorStop(0.0, `rgba(255,255,255,${Math.min(1, alpha * 0.95)})`);
+        core.addColorStop(0.24, `rgba(${hotR},${hotG},${hotB},${Math.min(1, alpha * 0.85)})`);
+        core.addColorStop(0.58, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha * 0.35})`);
+        core.addColorStop(1.0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(x, y, coreR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawBlackHole(x, y, r, alpha, tSec, explodeT, particles) {
+        const voidR = r * 0.96;
+
+        // Supernova shockwave & particles during explosion transition
+        if (explodeT < 1) {
+          const easeOut = 1 - Math.pow(1 - explodeT, 3);
+          const waveR = r * (0.6 + easeOut * 4.4);
+          const waveAlpha = (1 - explodeT) * alpha;
+          ctx.save();
+          ctx.strokeStyle = `rgba(255,240,210,${waveAlpha * 0.9})`;
+          ctx.lineWidth = Math.max(1, (1 - explodeT) * 6);
+          ctx.beginPath();
+          ctx.arc(x, y, waveR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (particles) {
+            for (const pt of particles) {
+              const dist = r * (0.3 + easeOut * pt.speed * 1.9);
+              const px = x + Math.cos(pt.ang) * dist;
+              const py = y + Math.sin(pt.ang) * dist;
+              ctx.fillStyle = `rgba(${pt.rgb[0]},${pt.rgb[1]},${pt.rgb[2]},${waveAlpha})`;
+              ctx.beginPath();
+              ctx.arc(px, py, Math.max(0.8, pt.size * (1 - explodeT * 0.5)), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+
+        // Fade black hole in smoothly as explosion peaks
+        const bhAlpha = alpha * Math.min(1, explodeT * 1.6);
+        if (bhAlpha <= 0.02) return;
+
+        // Undulating silvery-blue & warm-amber wavy concentric accretion rings
+        const ringCount = 5;
+        const segs = 72;
+        for (let k = 0; k < ringCount; k++) {
+          const baseR = voidR * (1.28 + k * 0.28);
+          const ringAlpha = bhAlpha * (0.58 - k * 0.085);
+          const isWarm = k % 2 === 1;
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= segs; i++) {
+            const theta = (i / segs) * Math.PI * 2;
+            const wave =
+              Math.sin(theta * 9 + tSec * (0.7 + k * 0.14) + k * 1.2) * (voidR * (0.065 + k * 0.012)) +
+              Math.cos(theta * 5 - tSec * 0.45 + k) * (voidR * 0.03);
+            const rr = baseR + wave;
+            const px = x + Math.cos(theta) * rr;
+            const py = y + Math.sin(theta) * rr;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = isWarm
+            ? `rgba(235,205,155,${ringAlpha})`
+            : `rgba(175,205,235,${ringAlpha})`;
+          ctx.lineWidth = Math.max(0.9, 2.2 - k * 0.25);
+          ctx.stroke();
+
+          ctx.strokeStyle = isWarm
+            ? `rgba(215,175,115,${ringAlpha * 0.42})`
+            : `rgba(145,180,220,${ringAlpha * 0.42})`;
+          ctx.lineWidth = Math.max(2.2, 5.2 - k * 0.4);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Crisp white inner corona halo right outside the event horizon
+        const corona = ctx.createRadialGradient(x, y, voidR * 0.88, x, y, voidR * 1.5);
+        corona.addColorStop(0, `rgba(255,255,255,${bhAlpha * 0.95})`);
+        corona.addColorStop(0.28, `rgba(225,232,245,${bhAlpha * 0.5})`);
+        corona.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = corona;
+        ctx.beginPath();
+        ctx.arc(x, y, voidR * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pink-magenta solar prominences peeking around the void rim
+        const promAngles = [0.12, 1.38, 3.05, 5.62];
+        for (let i = 0; i < promAngles.length; i++) {
+          const a = promAngles[i] + Math.sin(tSec * 0.6 + i) * 0.03;
+          const px = x + Math.cos(a) * voidR * 1.02;
+          const py = y + Math.sin(a) * voidR * 1.02;
+          const pr = voidR * (0.14 + Math.sin(tSec * 1.4 + i * 2) * 0.03);
+          const pg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+          pg.addColorStop(0, `rgba(255,155,210,${bhAlpha * 0.95})`);
+          pg.addColorStop(0.55, `rgba(235,45,130,${bhAlpha * 0.65})`);
+          pg.addColorStop(1, 'rgba(235,45,130,0)');
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Pure dark event horizon void center
+        ctx.fillStyle = `rgba(3, 3, 5, ${bhAlpha})`;
+        ctx.beginPath();
+        ctx.arc(x, y, voidR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255,255,255,${bhAlpha * 0.8})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(x, y, voidR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        updateCamera(dt);
+        updateGenreHUD();
+
+        // Pure black background
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+
+        // Starfield (attenuated by distance fog)
+        for (const st of stars) {
+          const sp = project(st.x, st.y, st.z);
+          if (!sp) continue;
+          const fog = fogFactor(sp.depth);
+          if (fog <= 0.02) continue;
+          ctx.fillStyle = `rgba(220, 232, 255, ${st.alpha * fog})`;
+          ctx.fillRect(sp.x, sp.y, st.size, st.size);
+        }
+
+        drawGrid();
+        drawGenreLayers();
+        drawAxes();
+        const currLayer = GENRE_LAYERS[getCurrentLayerIndex()];
+        const visibleOrbs = [];
+        for (const orb of orbs) {
+          if (orb.genre !== currLayer.name) continue;
+          const p = project(orb.x, orb.y, orb.z);
+          if (!p) continue;
+          orb.screenX = p.x;
+          orb.screenY = p.y;
+          orb.screenR = Math.max(1.5, orb.radius * p.scale);
+          orb.depth = p.depth;
+          const orbFog = fogFactor(p.depth);
+          if (orbFog <= 0.01) continue;
+
+          if (slice.active) {
+            const dist = Math.abs(orb.mood - slice.mood);
+            const maxFadeDist = slice.window + 24;
+            if (dist <= slice.window) {
+              orb.sliceGreyFactor = 0;
+              orb.sliceAlpha = orbFog;
+            } else {
+              const t = Math.min(1, (dist - slice.window) / (maxFadeDist - slice.window));
+              if (t >= 1) continue;
+              orb.sliceGreyFactor = 0;
+              orb.sliceAlpha = orbFog * (1 - t);
+            }
+          } else {
+            orb.sliceGreyFactor = 0;
+            orb.sliceAlpha = orbFog;
+          }
+
+          visibleOrbs.push(orb);
+        }
+
+        visibleOrbs.sort((a, b) => b.depth - a.depth);
+        lastVisibleOrbs = visibleOrbs;
+
+        const tSec = now * 0.001;
+        for (const orb of visibleOrbs) {
+          const energyNorm = orb.energy / 100;
+          const isPlayingThis =
+            activeOrb &&
+            activeOrb.id === orb.id &&
+            ((previewAudio && !previewAudio.paused) || isSynthPlaying);
+          let breath = 0;
+          if (isPlayingThis) {
+            // Map energy (0..100) to an approximate BPM (65..155)
+            const bpm = 65 + energyNorm * 90;
+            const beatPhase = (tSec * (bpm / 60)) % 1;
+            // Sharp attack, smooth exponential decay like a kick/beat hit
+            const beatPulse = Math.pow(1 - beatPhase, 2.2);
+            // Layered irrational-frequency waves for organic, song-like variation
+            const groove =
+              0.55 +
+              0.25 * Math.sin(tSec * 2.13 + orb.phase) +
+              0.20 * Math.sin(tSec * 5.71 + orb.phase * 1.9);
+            const microHit = Math.max(0, Math.sin(tSec * (bpm / 30) * Math.PI + orb.phase * 3.1));
+            breath = Math.min(1, Math.max(0, beatPulse * groove + microHit * 0.18 * energyNorm));
+          }
+          const rgb = orb.rgb;
+          const alpha = orb.sliceAlpha;
+          const r = orb.screenR;
+
+          ctx.save();
+          if (orb.isBlackHole) {
+            if (orb.explodeProgress < 1) {
+              orb.explodeProgress = Math.min(1, orb.explodeProgress + dt * 1.15);
+            }
+            drawBlackHole(orb.screenX, orb.screenY, r, alpha, tSec, orb.explodeProgress, orb.explodeParticles);
+            // Display the 2nd genre directly above the black hole
+            if (orb.secondaryGenre && r >= 6) {
+              ctx.globalAlpha = Math.max(0.25, alpha);
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'bottom';
+              ctx.font = `800 ${Math.max(10, Math.min(13, Math.round(r * 0.62)))}px Inter, sans-serif`;
+              ctx.fillStyle = '#f4ff00';
+              ctx.fillText(orb.secondaryGenre.toUpperCase(), orb.screenX, orb.screenY - r * 1.45 - 8);
+            }
+          } else {
+            drawOrbBody(orb.screenX, orb.screenY, r, rgb, alpha, breath, energyNorm, orb.revealed);
+          }
+
+          // Label: song title when revealed
+          if (r >= 8 && orb.revealed) {
+            ctx.globalAlpha = Math.max(0.2, alpha);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = `700 ${Math.max(9, Math.min(12, Math.round(r * 0.65)))}px Inter, sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(orb.title, orb.screenX, orb.screenY + r + (orb.isBlackHole ? 24 : 14));
+          }
+          ctx.restore();
+        }
+
+        drawMinimap();
+        if (activeBridgeOrb) drawBridgeView();
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
