@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Launch, maneuver, and relay science data in an Earth-orbit game.">
+  <title>Hazen | Orbit Relay</title>
+  <link rel="stylesheet" href="../../styles.css">
+  <link rel="stylesheet" href="orbit-relay.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="../../index.html" aria-label="Hazen home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Hazen</span>
+      </a>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="../../index.html">Home</a>
+        <a class="nav-link" href="../../about.html">About</a>
+        <a class="nav-link active" href="../../projects.html" aria-current="page">Projects</a>
+        <a class="nav-link" href="../../blog.html">Blog</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="eyebrow">Space systems game</p>
+        <h1>Orbit Relay</h1>
+        <p class="lead">Launch a small spacecraft, collect science from a ground station, then point and transmit it to the receiver before your fuel and battery run out.</p>
+      </div>
+    </section>
+
+    <section class="section orbit-game-section">
+      <div class="container">
+        <div class="game-heading">
+          <div>
+            <p class="game-objective"><strong>Mission:</strong> acquire data from the TX station and relay it to the RX station.</p>
+            <p class="game-status" id="game-status" role="status" aria-live="polite">Vehicle ready. Tune your launch angle and begin.</p>
+          </div>
+        </div>
+
+        <div class="orbit-game-layout">
+          <div class="game-main">
+            <div class="game-screen panel">
+              <canvas id="orbit-canvas" aria-label="Earth-centered view of a launch vehicle and spacecraft, with draggable TX and RX ground stations"></canvas>
+              <div class="score-chip" id="score-chip" aria-live="polite">
+                <span>Total score</span>
+                <strong id="score-value">0</strong>
+              </div>
+              <div class="timestep-control" role="group" aria-label="Simulation timestep">
+                <span class="timestep-label">Timestep</span>
+                <button type="button" class="timestep-btn" id="timestep-down" aria-label="Decrease timestep">▼</button>
+                <span class="timestep-value" id="timestep-value" aria-live="polite">×1</span>
+                <button type="button" class="timestep-btn" id="timestep-up" aria-label="Increase timestep">▲</button>
+              </div>
+              <div class="screen-legend" aria-hidden="true">
+                <span><i class="legend-dot tx"></i> TX station</span>
+                <span><i class="legend-dot rx"></i> RX station</span>
+                <span><i class="legend-line"></i> Spacecraft track</span>
+              </div>
+              <section class="game-log-panel" id="mission-log-panel" aria-labelledby="mission-log-heading">
+                <h2 id="mission-log-heading">Mission record</h2>
+                <div class="mission-record-summary">
+                  <span><strong id="packages-value">0</strong> packages</span>
+                  <span><strong id="total-data-value">0 MB</strong> delivered</span>
+                </div>
+                <ol class="mission-log" id="mission-log" aria-live="polite">
+                  <li>Awaiting launch authorization.</li>
+                </ol>
+              </section>
+              <section class="flight-end-overlay" id="flight-end-overlay" hidden aria-labelledby="flight-end-heading">
+                <div class="flight-end-card">
+                  <p class="flight-end-eyebrow">Flight complete</p>
+                  <h2 id="flight-end-heading">Run score</h2>
+                  <p class="flight-end-score"><strong id="final-score-value">0</strong><span>points</span></p>
+                  <p class="flight-end-reason" id="final-flight-reason"></p>
+                  <dl class="score-breakdown" id="score-breakdown"></dl>
+                  <h3>High scores</h3>
+                  <ol class="high-score-list" id="high-score-list"></ol>
+                  <button class="button button-thrust" id="flight-end-reset-btn" type="button">Reset flight</button>
+                </div>
+              </section>
+            </div>
+
+            <div class="game-actions panel">
+              <div class="primary-actions">
+                <button class="button button-thrust" id="thrust-btn" type="button">Hold to launch · Space</button>
+                <button class="button button-secondary" id="separate-btn" type="button" disabled>Separate vehicle</button>
+                <button class="button button-secondary" id="reset-flight-btn" type="button">Reset flight</button>
+                <button class="button button-secondary" id="reset-stations-btn" type="button">Reset stations</button>
+              </div>
+              <div class="game-controls">
+                <div class="arrow-pad" role="group" aria-label="Directional controls">
+                  <button type="button" class="arrow-key arrow-up" data-game-key="ArrowUp" aria-label="Up">↑</button>
+                  <button type="button" class="arrow-key arrow-left" data-game-key="ArrowLeft" aria-label="Left">←</button>
+                  <button type="button" class="arrow-key arrow-down" data-game-key="ArrowDown" aria-label="Down">↓</button>
+                  <button type="button" class="arrow-key arrow-right" data-game-key="ArrowRight" aria-label="Right">→</button>
+                </div>
+                <div class="control-help" id="control-help">
+                  <strong>Stations:</strong> drag TX or RX around Earth before launch · reset stations above<br>
+                  <strong>Launch:</strong> arrows steer · hold <kbd>Space</kbd> to burn<br>
+                  <strong>Orbit:</strong> arrows rotate the spacecraft · thrust always fires opposite the antenna · hold <kbd>Space</kbd> to burn<br>
+                  <strong>Separate:</strong> use the button or <kbd>X</kbd> after ignition · the starter sounding rocket is suborbital<br>
+                  <strong>Hangar:</strong> unlocked vehicles and parts stay available to reconfigure before launch
+                </div>
+              </div>
+            </div>
+
+            <section class="panel upgrade-panel" aria-labelledby="upgrade-heading">
+              <div class="upgrade-heading">
+                <div>
+                  <h2 id="upgrade-heading">Hangar upgrades</h2>
+                  <p class="panel-subtext">Unlock launch vehicles and spacecraft components, then equip any owned configuration before a flight.</p>
+                </div>
+                <span class="upgrade-lock" id="upgrade-lock">Available before launch</span>
+              </div>
+              <div class="bus-progression" id="launcher-progression"></div>
+              <div class="bus-progression" id="bus-progression"></div>
+              <div class="bus-progression" id="cdh-progression"></div>
+              <div class="bus-progression" id="antenna-progression"></div>
+              <div class="bus-progression" id="rx-station-progression"></div>
+              <div class="bus-progression" id="thruster-progression"></div>
+              <div class="bus-progression" id="power-progression"></div>
+              <div class="bus-progression" id="battery-progression"></div>
+              <div class="bus-progression" id="fuel-progression"></div>
+              <div class="upgrade-grid" id="upgrade-grid"></div>
+            </section>
+          </div>
+
+        </div>
+        <p class="game-disclaimer">Orbital mechanics and radio links are simplified for gameplay. Link margins are estimates, not mission-design or flight-use values.</p>
+        <a class="button button-secondary back-projects" href="../../projects.html">Back to Projects</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark small" aria-hidden="true">H</span> Hazen</p>
+      <p class="footer-text">Built to share my work with friends and family.</p>
+      <p class="footer-links">
+        <a href="../../index.html">Home</a>
+        <a href="../../about.html">About</a>
+        <a href="../../projects.html">Projects</a>
+        <a href="../../blog.html">Blog</a>
+      </p>
+      <p class="footer-meta">&copy; <span id="year"></span> Hazen. All rights reserved.</p>
+    </div>
+  </footer>
+  <script src="../../script.js"></script>
+  <script src="orbit-relay.test.js"></script>
+</body>
+</html>

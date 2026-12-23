@@ -42,10 +42,10 @@
   const AU_KM = 149597870.7;
   const GAME_TIME_SCALE = 35;
   const ORBIT_TIME_SCALE = 105;
+  const LAUNCH_MAX_TIMESTEP_MULTIPLIER = 1/16; // Cap warp during active launch burns (e.g., 0.5–2)
+  const LAUNCH_COAST_MAX_TIMESTEP_MULTIPLIER = 4; // Allow faster warp once LV fuel is spent
   const MIN_TIMESTEP_EXPONENT = -4;
   const MAX_TIMESTEP_EXPONENT = 4;
-  const MANEUVER_ACCEL_KM_S2_AT_700KG = 0.00405;
-  const MANEUVER_FUEL_FLOW_L_S = 0.00064;
   const FREQUENCY_GHZ = 2.2;
   const SYSTEM_LOSS_DB = 2.5;
   const UPLINK_RATE_MB_S = 0.012;
@@ -69,9 +69,9 @@
       feel: "No sustained orbit—instant reentry test; teaches link-window timing & telemetry bursts",
       cost: 1500000,
       payloadKg: 90,
-      thrustN: 0.5e6,
+      thrustN: 20.75e6,
       dryMassKg: 560,
-      propellantKg: 1500,
+      propellantKg: 7000,
       isp: 235,
       dragAreaM2: 0.8,
       suborbital: true
@@ -145,7 +145,6 @@
       power: "Orbit-dependent (3.3 V / 5 V bus; sales-quoted)",
       cost: 85000,
       gameMassKg: 2,
-      gameBufferMb: 20,
       gamePowerScale: 1
     },
     {
@@ -156,7 +155,6 @@
       power: "92–108 W solar array power",
       cost: 900000,
       gameMassKg: 8,
-      gameBufferMb: 30,
       gamePowerScale: 1.3
     },
     {
@@ -167,7 +165,6 @@
       power: "500 W peak (extensible to 1 kW)",
       cost: 2500000,
       gameMassKg: 35,
-      gameBufferMb: 45,
       gamePowerScale: 1.7
     },
     {
@@ -178,7 +175,6 @@
       power: "High-Energy Photon: up to 600 W orbit-avg / 1.5 kW peak",
       cost: 8500000,
       gameMassKg: 90,
-      gameBufferMb: 65,
       gamePowerScale: 2.2
     },
     {
@@ -189,7 +185,6 @@
       power: "800 W orbit-avg (GEO) / 250 W orbit-avg (LEO); 1,200 W BOL total",
       cost: 47500000,
       gameMassKg: 250,
-      gameBufferMb: 100,
       gamePowerScale: 2.8
     }
   ];
@@ -268,6 +263,59 @@
     }
   ];
 
+  const RX_STATIONS = [
+    {
+      tier: "Portable User Terminal",
+      model: "Manpack / Flyaway VSAT",
+      examples: "e.g. Hughes HL1100W / Intellian OW10HM",
+      hardware: "Flat-panel ESA or 0.6–0.75 m dish; Ku/Ka-band",
+      feel: "Broad coverage, easy auto-pointing, low gain & tiny bandwidth",
+      cost: 15000,
+      downlinkRateScale: 1,
+      groundGainDbi: 31
+    },
+    {
+      tier: "Fixed Consumer / Micro-Cell",
+      model: "Small Fixed VSAT",
+      examples: "e.g. 1.2 m–1.8 m dish",
+      hardware: "Parabolic dish; Ku/Ka-band (~40–42 dBi)",
+      feel: "Reliable rural internet / cellular backhaul node; tighter beam",
+      cost: 65000,
+      downlinkRateScale: 1.8,
+      groundGainDbi: 41.5
+    },
+    {
+      tier: "Regional Relay Node",
+      model: "2.4 m Commercial Earth Station",
+      examples: "2.4 m motorized tracking dish",
+      hardware: "S/Ku/Ka-band",
+      feel: "Strong link margin, good throughput for regional traffic",
+      cost: 250000,
+      downlinkRateScale: 3.2,
+      groundGainDbi: 48
+    },
+    {
+      tier: "High-Capacity Hub",
+      model: "3.7 m–4.5 m Tracking Gateway",
+      examples: "Dual-axis servo dish + radome",
+      hardware: "C/Ku/Ka-band",
+      feel: "High data rate, weather-protected, tracks fast LEO passes",
+      cost: 850000,
+      downlinkRateScale: 6,
+      groundGainDbi: 51.5
+    },
+    {
+      tier: "Teleport Gateway",
+      model: "7.3 m+ Full-Scale Gateway",
+      examples: "Large Cassegrain dish",
+      hardware: "Multi-band + backup power",
+      feel: "Massive EIRP & G/T; turns brief passes into huge payouts",
+      cost: 2800000,
+      downlinkRateScale: 11,
+      groundGainDbi: 57.6
+    }
+  ];
+
   const FUEL_TANKS = [
     {
       tier: "Micro Diaphragm",
@@ -318,6 +366,195 @@
       capacityL: 1309,
       gameDryMassKg: 59,
       cost: 2600000
+    }
+  ];
+
+  const THRUSTERS = [
+    {
+      tier: "Micro Electric",
+      model: "NPT30-I2",
+      company: "ThrustMe",
+      classThrust: "Gridded iodine ion; ~0.3–1.1 mN",
+      ispPower: "High Isp (~2,400 s), ~35–65 W",
+      massKg: 1.7,
+      cost: 45000,
+      gameThrustN: 55,
+      ispS: 2400,
+      powerDrawW: 65
+    },
+    {
+      tier: "CubeSat Ion",
+      model: "BIT-3",
+      company: "Busek",
+      classThrust: "RF ion (iodine/xenon); up to ~1.1–1.25 mN",
+      ispPower: "~2,150–2,300 s, ~56–80 W",
+      massKg: 1.4,
+      cost: 185000,
+      gameThrustN: 80,
+      ispS: 2250,
+      powerDrawW: 80
+    },
+    {
+      tier: "Classic Monoprop",
+      model: "MR-103",
+      company: "Aerojet Rocketdyne / L3Harris",
+      classThrust: "Hydrazine monoprop; ~0.19–1.13 N",
+      ispPower: "~202–224 s, low electrical draw",
+      massKg: 0.33,
+      cost: 320000,
+      gameThrustN: 160,
+      ispS: 215,
+      powerDrawW: 8
+    },
+    {
+      tier: "Mid-Range Biprop / ACS",
+      model: "MR-106 / MR-107 Class",
+      company: "Aerojet Rocketdyne",
+      classThrust: "Hydrazine ACS / Δv class (~9–222 N)",
+      ispPower: "Moderate Isp, fast burns",
+      massKg: 4.5,
+      cost: 950000,
+      gameThrustN: 380,
+      ispS: 285,
+      powerDrawW: 24
+    },
+    {
+      tier: "Heavy Bus Propulsion",
+      model: "MR-508 / Bipropellant Apogee Module",
+      company: "Northrop Grumman",
+      classThrust: "Heavy spacecraft / GEO-transfer class",
+      ispPower: "High total impulse, steep mass/cost",
+      massKg: 18,
+      cost: 2800000,
+      gameThrustN: 900,
+      ispS: 315,
+      powerDrawW: 40
+    }
+  ];
+
+  const POWER_SOURCES = [
+    {
+      tier: "Body-Mounted CubeSat",
+      model: "3U/6U Solar Panels",
+      company: "EnduroSat / COTS class",
+      output: "~8–50 W LEO class; fixed/simple faces",
+      eclipseFeel: "Recharges only in sunlight; attitude-sensitive",
+      massKg: 0.8,
+      cost: 35000,
+      gameOutputW: 18,
+      eclipseImmune: false,
+      needsSunPointing: true,
+      sunPointingConeDeg: 32
+    },
+    {
+      tier: "Deployable Origami Array",
+      model: "PowerCube 1U",
+      company: "Dcubed",
+      output: "~100 W EOL deployable solar wing",
+      eclipseFeel: "Higher output in sun; still drops to 0 W in eclipse",
+      massKg: 1.2,
+      cost: 120000,
+      gameOutputW: 100,
+      eclipseImmune: false,
+      needsSunPointing: true,
+      sunPointingConeDeg: 48
+    },
+    {
+      tier: "Telescoping / Wing Array",
+      model: "Compact Telescoping Array",
+      company: "Northrop Grumman",
+      output: "High-density stowed-to-deployed solar array",
+      eclipseFeel: "Big power headroom for relays/electric burns; eclipse-dependent",
+      massKg: 14,
+      cost: 850000,
+      gameOutputW: 300,
+      eclipseImmune: false,
+      needsSunPointing: true,
+      sunPointingConeDeg: 60
+    },
+    {
+      tier: "Radioisotope Generator",
+      model: "MMRTG / SRG Class",
+      company: "NASA / DOE heritage",
+      output: "~55–110+ W continuous decay heat",
+      eclipseFeel: "Eclipse-immune steady trickle; no pointing required",
+      massKg: 45,
+      cost: 4500000,
+      gameOutputW: 110,
+      eclipseImmune: true,
+      needsSunPointing: false,
+      sunPointingConeDeg: 0
+    },
+    {
+      tier: "Fission Reactor Module",
+      model: "Kilopower / KRUSTY Class",
+      company: "NASA / LANL concept",
+      output: "~1–10 kWe Stirling fission concept",
+      eclipseFeel: "Eclipse-immune heavy output; huge mass/thermal penalty",
+      massKg: 134,
+      cost: 18000000,
+      gameOutputW: 1500,
+      eclipseImmune: true,
+      needsSunPointing: false,
+      sunPointingConeDeg: 0
+    }
+  ];
+
+  const CDH_TIERS = [
+    {
+      tier: "Micro OBC",
+      model: "NanoMind A3200",
+      company: "GomSpace",
+      cpu: "AVR32 MCU (AT32UC3C), 8–64 MHz, 1 core, IEEE 754 FPU (no FPGA)",
+      storage: "~160 MB (128 MB flash + 32 MB RAM)",
+      massKg: 0.15,
+      cost: 22000,
+      gameStorageMb: 160,
+      gameSpeedMultiplier: 1
+    },
+    {
+      tier: "Fault-Tolerant OBC",
+      model: "Sirius OBC LEON3FT",
+      company: "AAC Clyde Space",
+      cpu: "LEON3FT (SPARCv8), 50 MHz, 1 core, IEEE 754 FPU + TMR FPGA logic",
+      storage: "~2.06 GB (2 GB NAND + 64 MB RAM)",
+      massKg: 0.4,
+      cost: 95000,
+      gameStorageMb: 2112,
+      gameSpeedMultiplier: 1.4
+    },
+    {
+      tier: "Hybrid SoC",
+      model: "Q7 / Q7S",
+      company: "Xiphos / AAC Clyde Space",
+      cpu: "Dual-core ARM Cortex-A9 (up to 766 MHz) + Zynq-7020 FPGA (220 DSP slices)",
+      storage: "Up to ~65 GB (2× 32 GB MicroSD + RAM)",
+      massKg: 0.6,
+      cost: 280000,
+      gameStorageMb: 66560,
+      gameSpeedMultiplier: 2.4
+    },
+    {
+      tier: "High-Perf Payload OBC",
+      model: "NanoMind HP MK3",
+      company: "GomSpace",
+      cpu: "Dual-core ARM Cortex-A9 (up to 800 MHz) + Zynq-7030/7045 FPGA (125K/350K logic cells)",
+      storage: "~71–234 GB (eMMC + NOR + 1 GB RAM)",
+      massKg: 0.9,
+      cost: 740000,
+      gameStorageMb: 131072,
+      gameSpeedMultiplier: 3.5
+    },
+    {
+      tier: "Rad-Hard SpaceVPX",
+      model: "RAD5545 SpaceVPX",
+      company: "BAE Systems",
+      cpu: "RAD5545 SoC, up to 5.6 GOPS / 3.7 GFLOPS, multi-level cache",
+      storage: "~5 GB+ (1 GB TMR + 4 GB flash + DDR3 DIMM)",
+      massKg: 3.2,
+      cost: 2400000,
+      gameStorageMb: 5120,
+      gameSpeedMultiplier: 6
     }
   ];
 
@@ -375,12 +612,6 @@
   ];
 
   const UPGRADE_INFO = {
-    solar: {
-      name: "Solar panels",
-      description: "Recharge faster while pointed toward the Sun and in sunlight.",
-      costs: [30000, 80000, 180000],
-      max: 3
-    },
     collision: {
       name: "Collision support",
       description: "Predicts future paths for other satellites. Level 1 adds short future trajectories for satellites above 1000 km; later levels extend the prediction to all orbits and full periods.",
@@ -406,17 +637,25 @@
     };
   });
 
-  const upgrades = { bus: 0, antenna: 0, fuel: 0, battery: 0, solar: 0, launcher: 0, collision: 0 };
+  const upgrades = { bus: 0, cdh: 0, antenna: 0, rxStation: 0, thruster: 0, power: 0, fuel: 0, battery: 0, launcher: 0, collision: 0 };
   const unlocked = {
     bus: new Set([0]),
+    cdh: new Set([0]),
     antenna: new Set([0]),
+    rxStation: new Set([0]),
+    thruster: new Set([0]),
+    power: new Set([0]),
     fuel: new Set([0]),
     battery: new Set([0]),
     launcher: new Set([0])
   };
   const CONFIG_TIERS = {
     bus: BUS_TIERS,
+    cdh: CDH_TIERS,
     antenna: ANTENNAS,
+    rxStation: RX_STATIONS,
+    thruster: THRUSTERS,
+    power: POWER_SOURCES,
     fuel: FUEL_TANKS,
     battery: BATTERY_TIERS,
     launcher: LAUNCH_VEHICLES
@@ -452,24 +691,52 @@
   const formatUsd = (amount) => amount.toLocaleString("en-US", {
     style: "currency", currency: "USD", maximumFractionDigits: 0
   });
+  const formatForceNewtons = (forceN) => {
+    if (!Number.isFinite(forceN) || forceN < 0.5) return "0 N";
+    if (forceN >= 1e6) return `${(forceN / 1e6).toFixed(2)} MN`;
+    if (forceN >= 1e3) return `${(forceN / 1e3).toFixed(forceN >= 1e5 ? 0 : 1)} kN`;
+    return `${forceN.toFixed(0)} N`;
+  };
+  const formatStorageCapacityMb = (mb) => {
+    if (!Number.isFinite(mb)) return "0 MB";
+    if (mb >= 1024) {
+      const gb = mb / 1024;
+      return `${gb.toFixed(gb >= 100 ? 0 : 1)} GB`;
+    }
+    return `${Math.round(mb)} MB`;
+  };
+  const formatDataAmountMb = (mb) => {
+    const safe = Math.max(0, mb);
+    return safe >= 1024 ? `${(safe / 1024).toFixed(2)} GB` : `${safe.toFixed(1)} MB`;
+  };
 
   function componentStats() {
     const antenna = ANTENNAS[upgrades.antenna];
+    const rxStation = RX_STATIONS[upgrades.rxStation];
+    const thruster = THRUSTERS[upgrades.thruster];
+    const powerSource = POWER_SOURCES[upgrades.power];
+    const cdh = CDH_TIERS[upgrades.cdh];
     const fuelTank = FUEL_TANKS[upgrades.fuel];
     const battery = BATTERY_TIERS[upgrades.battery];
     const batteryCapacity = battery.gameCapacity;
     const busMass = BUS_TIERS[upgrades.bus].gameMassKg;
     const dryMass =
       busMass +
+      cdh.massKg +
       antenna.massKg +
       18 +
       battery.massKg +
-      22 + upgrades.solar * 19 +
+      22 +
+      powerSource.massKg +
+      thruster.massKg +
       fuelTank.gameDryMassKg;
     return {
       dryMass,
       fuelCapacityL: fuelTank.capacityL,
       fuelDensityKgL: 1,
+      thrusterThrustN: thruster.gameThrustN,
+      thrusterIspS: thruster.ispS,
+      thrusterPowerDrawW: thruster.powerDrawW,
       batteryCapacity,
       txGainDbi: antenna.gameGainDbi,
       rxGainDbi: antenna.gameGainDbi,
@@ -480,8 +747,14 @@
       txElectronicSteering: Boolean(antenna.electronicSteering),
       txFrequencyGHz: antenna.frequencyGHz,
       txMassKg: antenna.massKg,
-      solarRate: (0.0008 + upgrades.solar * 0.0018) * BUS_TIERS[upgrades.bus].gamePowerScale,
-      dataBufferMb: BUS_TIERS[upgrades.bus].gameBufferMb
+      rxDownlinkRateScale: rxStation.downlinkRateScale,
+      rxGroundGainDbi: rxStation.groundGainDbi,
+      powerOutputW: powerSource.gameOutputW * BUS_TIERS[upgrades.bus].gamePowerScale,
+      powerEclipseImmune: powerSource.eclipseImmune,
+      powerNeedsSunPointing: powerSource.needsSunPointing,
+      powerSunPointingConeDeg: powerSource.sunPointingConeDeg,
+      processingSpeedMultiplier: cdh.gameSpeedMultiplier,
+      dataBufferMb: cdh.gameStorageMb
     };
   }
 
@@ -499,6 +772,33 @@
     const speed = vehicle.airLaunchSpeedKmS || 0;
     // Prograde at the bottom of Earth is toward positive x (counterclockwise orbit).
     return [speed, 0];
+  }
+  function launchRadialStretchFactor(radiusKm) {
+    const altitudeKm = Math.max(0, radiusKm - EARTH_RADIUS_KM);
+    const viewAltitudeKm = Math.max(
+      START_VIEW_ALTITUDE_KM,
+      altitudeKm + 100 + altitudeKm * 0.1
+    );
+    const earthZoomFraction = clamp(
+      Math.log(viewAltitudeKm / START_VIEW_ALTITUDE_KM) /
+        Math.log(GEO_ALTITUDE_KM / START_VIEW_ALTITUDE_KM),
+      0,
+      2
+    );
+    const earthScreenFraction = clamp(
+      EARTH_SCREEN_RADIUS_FRACTION -
+        (EARTH_SCREEN_RADIUS_FRACTION - EARTH_GEO_SCREEN_RADIUS_FRACTION) * earthZoomFraction,
+      EARTH_MIN_SCREEN_RADIUS_FRACTION,
+      EARTH_SCREEN_RADIUS_FRACTION
+    );
+    const radialLogSpan = Math.log1p(viewAltitudeKm / RADIAL_LOG_REFERENCE_ALTITUDE_KM);
+    // Ratio of (d(screenRadius) / d(altitude)) to (screenRadius / radiusKm)
+    const dScreenOverDr = (1 - earthScreenFraction) /
+      (radialLogSpan * (RADIAL_LOG_REFERENCE_ALTITUDE_KM + altitudeKm));
+    const screenFrac = earthScreenFraction +
+      (1 - earthScreenFraction) * (Math.log1p(altitudeKm / RADIAL_LOG_REFERENCE_ALTITUDE_KM) / radialLogSpan);
+    const sOverR = screenFrac / Math.max(radiusKm, EARTH_RADIUS_KM);
+    return Math.max(0.05, dScreenOverDr / sOverR);
   }
 
   function freshScoreBreakdown() {
@@ -620,6 +920,7 @@
     game.finalScore = 0;
     game.flightRecorded = false;
     game.runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    igniteLaunchOnce(vehicle)
     hideFlightEndOverlay();
     game.trail = [];
     game.simSeconds = 0;
@@ -687,7 +988,13 @@
     statusEl.textContent = message;
   }
 
-  function stationDefinition(id, angle, kind) {
+  function earthRotationRadians() {
+    const turns = game.simSeconds / EARTH_ROTATION_S;
+    return (turns - Math.floor(turns)) * Math.PI * 2;
+  }
+
+  function stationDefinition(id, baseAngle, kind) {
+    const angle = wrapAngle(baseAngle + earthRotationRadians());
     const normal = [Math.cos(angle), Math.sin(angle)];
     return {
       id,
@@ -805,7 +1112,7 @@
     const frequencyGHz = station.id === "rx" ? comps.txFrequencyGHz : FREQUENCY_GHZ;
     const fspl = 92.45 + 20 * Math.log10(frequencyGHz) + 20 * Math.log10(Math.max(rangeKm, 1));
     const txPower = station.id === "tx" ? 40 : 32;
-    const groundGain = station.id === "tx" ? 28 : 32;
+    const groundGain = station.id === "tx" ? 28 : comps.rxGroundGainDbi;
     const sensitivity = station.id === "tx" ? -110 : -112;
     const margin = txPower + groundGain + spacecraftGain - pointingLoss - fspl - SYSTEM_LOSS_DB - sensitivity;
     return {
@@ -863,11 +1170,17 @@
     return stats.dryMass + propellantMassKg;
   }
 
-  function rocketThrustDirection() {
+function rocketThrustDirection() {
+    const radius = Math.max(magnitude(game.position), EARTH_RADIUS_KM);
     const radial = normalize(game.position);
     const prograde = [-radial[1], radial[0]];
+    // Treat launchPitchDeg as the desired direction in screen space,
+    // then un-warp the radial component so the rocket travels along the arrow.
     const pitch = radians(game.launchPitchDeg);
-    return normalize(add(mul(prograde, Math.cos(pitch)), mul(radial, Math.sin(pitch))));
+    const stretch = launchRadialStretchFactor(radius);
+    const physTangential = Math.cos(pitch);
+    const physRadial = Math.sin(pitch) / stretch;
+    return normalize(add(mul(prograde, physTangential), mul(radial, physRadial)));
   }
 
   function calculateLinks() {
@@ -960,7 +1273,6 @@
     }
     if (game.satellites.length >= MAX_SATELLITES) game.satellites.shift();
     game.satellites.push(sat);
-    logEvent(`Third-party launch: ${sat.name} in ${Math.round(perigeeAlt)} × ${Math.round(apogeeAlt)} km orbit.`);
   }
 
   function updateSatelliteLaunches() {
@@ -1026,6 +1338,7 @@
     let acceleration = mul(game.position, -MU_EARTH / (radius ** 3));
     const craftMass = totalVehicleMassKg();
     const components = componentStats();
+    let orbitThrusterFiring = false;
 
     if (game.phase === "launch" && game.launchFuel > 0 && heldKeys.has("Space")) {
       const vehicle = launchVehicle();
@@ -1043,9 +1356,12 @@
     if (game.phase === "orbit") {
       const direction = thrustDirection();
       if (heldKeys.has("Space") && game.craftFuel > 0 && game.battery > 0.05) {
-        const thrustAcceleration = MANEUVER_ACCEL_KM_S2_AT_700KG * (700 / Math.max(craftMass, 300));
+        orbitThrusterFiring = true;
+        const thrustAcceleration = components.thrusterThrustN / (Math.max(1, craftMass) * 1000);
         acceleration = add(acceleration, mul(direction, thrustAcceleration));
-        game.craftFuel = Math.max(0, game.craftFuel - MANEUVER_FUEL_FLOW_L_S * dt);
+        const flowKgS = components.thrusterThrustN / (components.thrusterIspS * G0);
+        const burnL = (flowKgS * dt) / Math.max(0.001, components.fuelDensityKgL);
+        game.craftFuel = Math.max(0, game.craftFuel - burnL);
       }
     }
 
@@ -1108,10 +1424,14 @@
       game.tx = links.tx;
       game.rx = links.rx;
       const panelNormal = [Math.cos(antennaAxisAngle()), Math.sin(antennaAxisAngle())];
-      const sunFacing = dot(panelNormal, game.sunDirection) > Math.cos(radians(32));
-      const panelOutput = components.solarRate;
-      if (game.sunlit && sunFacing) {
-        game.battery = Math.min(componentStats().batteryCapacity, game.battery + panelOutput * dt);
+      const sunFacing = !components.powerNeedsSunPointing ||
+        dot(panelNormal, game.sunDirection) > Math.cos(radians(components.powerSunPointingConeDeg));
+      const powerAvailable = components.powerEclipseImmune || game.sunlit;
+      if (powerAvailable && sunFacing) {
+        game.battery = Math.min(
+          componentStats().batteryCapacity,
+          game.battery + (components.powerOutputW / 3600) * dt
+        );
       }
 
       const txGood = game.battery > 0.05 && links.tx.visible && links.tx.margin >= 0;
@@ -1133,16 +1453,26 @@
         game.powerDrawW = POWER_WATTS.transmitting;
         game.powerMode = "TX";
       }
+      if (orbitThrusterFiring) {
+        game.powerDrawW += components.thrusterPowerDrawW;
+        game.powerMode = game.powerMode === "IDLE" ? "THRUST" : `${game.powerMode}+THRUST`;
+      }
 
       if (txGood) {
-        const received = Math.min(components.dataBufferMb - game.dataStored, UPLINK_RATE_MB_S * dt);
+        const received = Math.min(
+          components.dataBufferMb - game.dataStored,
+          UPLINK_RATE_MB_S * components.processingSpeedMultiplier * dt
+        );
         game.dataStored += received;
         game.totalReceived += received;
         game.score += received * SCORE_PER_MB_UPLINK;
         game.scoreBreakdown.uplink += received * SCORE_PER_MB_UPLINK;
       }
       if (rxGood) {
-        const sent = Math.min(game.dataStored, DOWNLINK_RATE_MB_S * components.txDataRateScale * dt);
+        const sent = Math.min(
+          game.dataStored,
+          DOWNLINK_RATE_MB_S * components.txDataRateScale * components.rxDownlinkRateScale * components.processingSpeedMultiplier * dt
+        );
         game.dataStored -= sent;
         game.totalDownlinked += sent;
         career.deliveredMb += sent;
@@ -1184,19 +1514,84 @@
     }
   }
 
+function computeFlightRevenueStep(gameState, stats, dtSeconds, activeRxStation) {
+  const altitudeKm = Number.isFinite(gameState.altitudeKm) ? gameState.altitudeKm : 0;
+  const scale = Number.isFinite(stats?.cdhCompressionScale) ? stats.cdhCompressionScale : 1;
+  const inScienceBand = altitudeKm >= 60;
+  const flightRateUsdPerSec = inScienceBand
+    ? (altitudeKm >= 100 ? 420 : 160) * scale
+    : 35;
+  const flightDurationRevenue = flightRateUsdPerSec * dtSeconds;
+
+  const rxScale = activeRxStation
+    ? (activeRxStation.revenueScale ?? activeRxStation.downlinkRateScale ?? 1)
+    : 1;
+  const downlinkedMb = Number.isFinite(gameState.lastDownlinkedMb) ? gameState.lastDownlinkedMb : 0;
+  const relayRevenue = downlinkedMb * 1800 * rxScale;
+
+  gameState.lastDownlinkedMb = 0;
+
+  return {
+    flightDurationRevenue,
+    relayRevenue,
+    total: flightDurationRevenue + relayRevenue
+  };
+}
+
+function onLaunchIgnition(gameState, lvTier, payloadKg) {
+  const base = lvTier.baseManifestUsd ?? 15000;
+  const perKg = lvTier.perKgUsd ?? 250;
+  const manifestPayout = base + payloadKg * perKg;
+  career.fundsUsd += manifestPayout;
+  gameState.flightManifestPayout = manifestPayout;
+}
+
+function igniteLaunchOnce(vehicle) {
+  if (!game.runId || game.manifestPaidRunId === game.runId) return;
+  game.manifestPaidRunId = game.runId;
+  onLaunchIgnition(game, vehicle, craftMassKg());
+}
+  
+
   function stepFrame(now) {
     if (!lastFrame) lastFrame = now;
     const realDt = Math.min((now - lastFrame) / 1000, 0.1);
     lastFrame = now;
     updateAttitude(realDt);
+
+let lastStepDt = 0;
     if ((game.phase === "launch" && game.launchIgnited) || game.phase === "orbit") {
-      const simDt = realDt * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE) * timestepMultiplier();
+      let effectiveMultiplier = timestepMultiplier();
+      if (game.phase === "launch") {
+        const cap = game.launchFuel > 0
+          ? LAUNCH_MAX_TIMESTEP_MULTIPLIER
+          : LAUNCH_COAST_MAX_TIMESTEP_MULTIPLIER;
+        effectiveMultiplier = Math.min(effectiveMultiplier, cap);
+      }
+      const simDt = realDt * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE) * effectiveMultiplier;
       const steps = Math.max(1, Math.ceil(simDt / 0.8));
       const step = simDt / steps;
+      lastStepDt = simDt;
       for (let i = 0; i < steps; i += 1) integrateSubstep(step);
       game.trail.push([...game.position]);
       if (game.trail.length > 700) game.trail.shift();
     }
+
+    if (((game.phase === "launch" && game.launchIgnited) || game.phase === "orbit") && game.phase !== "ended" && lastStepDt > 0) {
+      const stats = componentStats();
+      const activeRxStation = RX_STATIONS[upgrades.rxStation] || null;
+      const altitudeKm = Math.max(0, magnitude(game.position) - EARTH_RADIUS_KM);
+      const payout = computeFlightRevenueStep(
+        { ...game, altitudeKm },
+        { ...stats, cdhCompressionScale: stats.processingSpeedMultiplier },
+        lastStepDt,
+        activeRxStation
+      );
+      career.fundsUsd += payout.total;
+      game.flightDurationEarned = (game.flightDurationEarned || 0) + payout.flightDurationRevenue;
+      game.flightRelayEarned = (game.flightRelayEarned || 0) + payout.relayRevenue;
+    }
+
     updateStatus();
     recordFlightEndIfNeeded();
     refreshUI();
@@ -1308,6 +1703,7 @@
     );
     const earthRadiusPx = maxRadiusPx * earthScreenFraction;
     const radialLogSpan = Math.log1p(viewAltitudeKm / RADIAL_LOG_REFERENCE_ALTITUDE_KM);
+
     const radiusToScreen = (radiusKm) => {
       if (radiusKm < EARTH_RADIUS_KM) {
         return earthRadiusPx * Math.max(0, radiusKm) / EARTH_RADIUS_KM;
@@ -1409,22 +1805,25 @@
     ctx.fill();
 
     ctx.save();
+    ctx.translate(cx, cy);
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.98, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius * 0.98, 0, Math.PI * 2);
     ctx.clip();
+    // Positive world rotation is counterclockwise on this top-down map.
+    ctx.rotate(-earthRotationRadians());
     ctx.fillStyle = "rgba(82, 171, 120, 0.8)";
     ctx.beginPath();
-    ctx.moveTo(cx - radius * 0.65, cy - radius * 0.42);
-    ctx.bezierCurveTo(cx - radius * 0.85, cy - radius * 0.75, cx - radius * 0.3, cy - radius * 0.75, cx - radius * 0.18, cy - radius * 0.45);
-    ctx.bezierCurveTo(cx - radius * 0.02, cy - radius * 0.22, cx - radius * 0.36, cy - radius * 0.08, cx - radius * 0.48, cy + radius * 0.02);
-    ctx.bezierCurveTo(cx - radius * 0.68, cy + radius * 0.08, cx - radius * 0.76, cy - radius * 0.18, cx - radius * 0.65, cy - radius * 0.42);
+    ctx.moveTo(-radius * 0.65, -radius * 0.42);
+    ctx.bezierCurveTo(-radius * 0.85, -radius * 0.75, -radius * 0.3, -radius * 0.75, -radius * 0.18, -radius * 0.45);
+    ctx.bezierCurveTo(-radius * 0.02, -radius * 0.22, -radius * 0.36, -radius * 0.08, -radius * 0.48, radius * 0.02);
+    ctx.bezierCurveTo(-radius * 0.68, radius * 0.08, -radius * 0.76, -radius * 0.18, -radius * 0.65, -radius * 0.42);
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(cx + radius * 0.13, cy - radius * 0.56);
-    ctx.bezierCurveTo(cx + radius * 0.5, cy - radius * 0.72, cx + radius * 0.7, cy - radius * 0.42, cx + radius * 0.48, cy - radius * 0.2);
-    ctx.bezierCurveTo(cx + radius * 0.27, cy - radius * 0.02, cx + radius * 0.18, cy + radius * 0.12, cx + radius * 0.4, cy + radius * 0.31);
-    ctx.bezierCurveTo(cx + radius * 0.2, cy + radius * 0.6, cx - radius * 0.05, cy + radius * 0.42, cx + radius * 0.03, cy + radius * 0.11);
-    ctx.bezierCurveTo(cx - radius * 0.04, cy - radius * 0.1, cx + radius * 0.03, cy - radius * 0.35, cx + radius * 0.13, cy - radius * 0.56);
+    ctx.moveTo(radius * 0.13, -radius * 0.56);
+    ctx.bezierCurveTo(radius * 0.5, -radius * 0.72, radius * 0.7, -radius * 0.42, radius * 0.48, -radius * 0.2);
+    ctx.bezierCurveTo(radius * 0.27, -radius * 0.02, radius * 0.18, radius * 0.12, radius * 0.4, radius * 0.31);
+    ctx.bezierCurveTo(radius * 0.2, radius * 0.6, -radius * 0.05, radius * 0.42, radius * 0.03, radius * 0.11);
+    ctx.bezierCurveTo(-radius * 0.04, -radius * 0.1, radius * 0.03, -radius * 0.35, radius * 0.13, -radius * 0.56);
     ctx.fill();
     ctx.restore();
 
@@ -2020,23 +2419,40 @@
     y += lineHeight + 2;
 
     const altitudeKm = Math.max(0, magnitude(game.position) - EARTH_RADIUS_KM);
-    const atmosphereDepth = clamp(1 - altitudeKm / ATMOSPHERE_TOP_KM, 0, 1);
+    const vehicleMassKg = totalVehicleMassKg();
+    const gravityRadiusKm = Math.max(EARTH_RADIUS_KM, magnitude(game.position));
+    const gravityForceN = vehicleMassKg * (MU_EARTH / gravityRadiusKm ** 2) * 1000;
+    const dragForceN = (game.phase === "launch" || game.phase === "orbit")
+      ? vehicleMassKg * Math.max(0, game.dragKmS2) * 1000
+      : 0;
+    let thrustForceN = 0;
+    if (game.phase === "launch" && game.launchFuel > 0 && heldKeys.has("Space")) {
+      thrustForceN = launchVehicle().thrustN;
+    } else if (game.phase === "orbit" && game.craftFuel > 0 && game.battery > 0.05 && heldKeys.has("Space")) {
+      thrustForceN = stats.thrusterThrustN;
+    }
     const spinDegS = Math.abs(game.spinRate) * (game.phase === "orbit" ? ORBIT_TIME_SCALE : GAME_TIME_SCALE) * timestepMultiplier() * 180 / Math.PI;
     hudLine("ALTITUDE", `${altitudeKm.toFixed(0)} km`);
     hudLine("SPEED", `${magnitude(game.velocity).toFixed(2)} km/s`);
-    hudLine("ATMOSPHERE", atmosphereDepth > 0 ? `DRAG ${Math.round(atmosphereDepth * 100)}%` : "VACUUM", atmosphereDepth > 0 ? "#8bd3ff" : "#8f9bb0");
+    hudLine("THRUST FORCE", formatForceNewtons(thrustForceN), thrustForceN > 0 ? "#ffbe7a" : "#8f9bb0");
+    hudLine("DRAG FORCE", formatForceNewtons(dragForceN), dragForceN > 0 ? "#8bd3ff" : "#8f9bb0");
+    hudLine("GRAVITY FORCE", formatForceNewtons(gravityForceN), "#b9cff8");
     hudLine("SPIN", `${spinDegS.toFixed(0)}°/s`);
     hudLine("POWER", `${game.powerDrawW} W · ${game.powerMode}`, "#ffcf8a");
     hudLine("SATELLITES", `${game.satellites.length} tracked`, "#ffcf8a");
-    hudLine("MASS", `${Math.round(totalVehicleMassKg()).toLocaleString()} kg`);
+    hudLine("MASS", `${Math.round(vehicleMassKg).toLocaleString()} kg`);
     hudLine("BUS", `${upgrades.bus + 1} · ${BUS_TIERS[upgrades.bus].tier}`);
+    hudLine("C&DH", `${upgrades.cdh + 1} · ${stats.processingSpeedMultiplier}× · ${formatStorageCapacityMb(stats.dataBufferMb)}`);
+    hudLine("THRUSTER", `${upgrades.thruster + 1} · ${THRUSTERS[upgrades.thruster].tier}`);
+    hudLine("POWER SRC", `${upgrades.power + 1} · ${POWER_SOURCES[upgrades.power].tier}`);
+    hudLine("RX STATION", `${upgrades.rxStation + 1} · ${RX_STATIONS[upgrades.rxStation].tier}`);
     hudLine("FUNDS", formatUsd(career.fundsUsd), "#ffe2a8");
     y += compact ? 1 : 3;
 
     meter("LV FUEL", game.phase === "orbit" ? "STAGED" : `${Math.round(launchFuel / 1000)}k kg`, launchFuel / launchFuelMax, "#e29a5b");
     meter("PROPELLANT", `${game.craftFuel.toFixed(2)} / ${stats.fuelCapacityL} L`, game.craftFuel / stats.fuelCapacityL, "#6fadd8");
     meter("BATTERY", `${game.battery.toFixed(0)} / ${stats.batteryCapacity} Wh`, game.battery / stats.batteryCapacity, "#78d1a2");
-    meter("SCIENCE DATA", `${game.dataStored.toFixed(1)} / ${stats.dataBufferMb} MB`, game.dataStored / stats.dataBufferMb, "#85b8f1");
+    meter("SCIENCE DATA", `${formatDataAmountMb(game.dataStored)} / ${formatStorageCapacityMb(stats.dataBufferMb)}`, game.dataStored / stats.dataBufferMb, "#85b8f1");
 
     const linkLine = (name, link) => {
       const lineOfSight = link.visible ? "LOS" : "NO LOS";
@@ -2230,7 +2646,11 @@
     document.querySelector("#upgrade-lock").textContent = game.phase === "ready" ? "Available before launch" : "Reset flight to configure";
     renderLaunchProgression();
     renderBusProgression();
+    renderCdhProgression();
     renderAntennaProgression();
+    renderRxStationProgression();
+    renderThrusterProgression();
+    renderPowerProgression();
     renderBatteryProgression();
     renderFuelProgression();
     renderUpgrades();
@@ -2238,7 +2658,11 @@
 
   const CONFIG_LABELS = {
     bus: "bus",
+    cdh: "C&DH avionics",
     antenna: "antenna",
+    rxStation: "RX station",
+    thruster: "thruster",
+    power: "power source",
     battery: "battery",
     fuel: "propellant tank",
     launcher: "launch vehicle"
@@ -2439,7 +2863,72 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Vendor payload and power figures shown as provided; dry mass, data capacity, and solar charging scale are simplified gameplay values. Tier 1 is included with the starter spacecraft. Unlocked buses stay in your hangar, so any owned tier can be equipped before launch.";
+    note.textContent = "Vendor payload and power figures shown as provided; dry mass and power scaling are simplified gameplay values. Tier 1 is included with the starter spacecraft. Unlocked buses stay in your hangar, so any owned tier can be equipped before launch.";
+    container.append(note);
+  }
+
+  function renderCdhProgression() {
+    const container = document.querySelector("#cdh-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.cdh}|${[...unlocked.cdh].join(",")}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "C&DH avionics progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table cdh-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>C&amp;DH avionics (company)</th>
+        <th>CPU / MCU / FPGA speed, cores &amp; acceleration</th><th>Total storage</th>
+        <th>Mass</th><th>Est. cost (USD)</th><th>Progression</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    CDH_TIERS.forEach((cdh, index) => {
+      const row = document.createElement("tr");
+      const isCurrent = index === upgrades.cdh;
+      if (isCurrent) row.className = "bus-tier-current";
+      else if (unlocked.cdh.has(index)) row.className = "bus-tier-owned";
+
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${cdh.tier}`;
+      const avionicsCell = document.createElement("td");
+      avionicsCell.textContent = cdh.model;
+      const company = document.createElement("span");
+      company.textContent = cdh.company;
+      avionicsCell.append(company);
+      const cpu = document.createElement("td");
+      cpu.textContent = cdh.cpu;
+      const storage = document.createElement("td");
+      storage.textContent = cdh.storage;
+      const mass = document.createElement("td");
+      mass.textContent = `${cdh.massKg} kg`;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(cdh.cost);
+      const progression = document.createElement("td");
+      fillProgressionCell(
+        progression,
+        "cdh",
+        index,
+        cdh,
+        () => unlockComponent("cdh", index),
+        () => equipUnlockedComponent("cdh", index)
+      );
+      [tier, avionicsCell, cpu, storage, mass, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 NanoMind A3200 is included with the starter spacecraft. Unlocked C&DH avionics stay in your hangar. Supplied CPU and storage specifications are shown as provided; in-game storage capacities and processing multipliers are simplified for playable transfer times. Faster C&DH scales uplink and downlink rates, while larger storage raises the science data buffer limit. Gameplay speed multipliers are 1×, 1.4×, 2.4×, 3.5×, and 6×; Tier 4 storage uses a representative midpoint within its supplied range.";
     container.append(note);
   }
 
@@ -2502,6 +2991,198 @@
     const note = document.createElement("p");
     note.className = "bus-data-note";
     note.textContent = "Tier 1 Hemispherical is included with the starter spacecraft. Unlocked antennas stay in your hangar. Beam behavior follows the supplied descriptions; unspecified gain, beamwidth, power-draw, and rate values are gameplay assumptions. Link budgets are illustrative.";
+    container.append(note);
+  }
+
+  function renderRxStationProgression() {
+    const container = document.querySelector("#rx-station-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.rxStation}|${[...unlocked.rxStation].join(",")}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "RX station progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table rx-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>RX station (example / class)</th><th>Dish / hardware &amp; band</th>
+        <th>Coverage &amp; link feel</th><th>Downlink rate</th><th>Est. cost (USD)</th><th>Progression</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    RX_STATIONS.forEach((station, index) => {
+      const row = document.createElement("tr");
+      const isCurrent = index === upgrades.rxStation;
+      if (isCurrent) row.className = "bus-tier-current";
+      else if (unlocked.rxStation.has(index)) row.className = "bus-tier-owned";
+
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${station.tier}`;
+      const stationCell = document.createElement("td");
+      stationCell.textContent = station.model;
+      const examples = document.createElement("span");
+      examples.textContent = station.examples;
+      stationCell.append(examples);
+      const hardware = document.createElement("td");
+      hardware.textContent = station.hardware;
+      const feel = document.createElement("td");
+      feel.textContent = station.feel;
+      const rate = document.createElement("td");
+      rate.textContent = `${station.downlinkRateScale.toFixed(1)}×`;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(station.cost);
+      const progression = document.createElement("td");
+      fillProgressionCell(
+        progression,
+        "rxStation",
+        index,
+        station,
+        () => unlockComponent("rxStation", index),
+        () => equipUnlockedComponent("rxStation", index)
+      );
+      [tier, stationCell, hardware, feel, rate, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 Portable User Terminal is included with the starter network. Unlocked RX stations stay available before launch. RX stations are ground infrastructure and add no spacecraft mass; supplied descriptions are shown as provided. Downlink throughput scales by 1.0×, 1.8×, 3.2×, 6.0×, and 11.0×, and RX ground gain uses 31, 41.5, 48, 51.5, and 57.6 dBi for link margin (tracking is simplified).";
+    container.append(note);
+  }
+
+  function renderThrusterProgression() {
+    const container = document.querySelector("#thruster-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.thruster}|${[...unlocked.thruster].join(",")}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "Thruster progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table thruster-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>Thruster (company)</th><th>Class &amp; thrust</th>
+        <th>Isp / power feel</th><th>Mass</th><th>Est. cost (USD)</th><th>Progression</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    THRUSTERS.forEach((thruster, index) => {
+      const row = document.createElement("tr");
+      const isCurrent = index === upgrades.thruster;
+      if (isCurrent) row.className = "bus-tier-current";
+      else if (unlocked.thruster.has(index)) row.className = "bus-tier-owned";
+
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${thruster.tier}`;
+      const thrusterCell = document.createElement("td");
+      thrusterCell.textContent = thruster.model;
+      const company = document.createElement("span");
+      company.textContent = thruster.company;
+      thrusterCell.append(company);
+      const classThrust = document.createElement("td");
+      classThrust.textContent = thruster.classThrust;
+      const ispPower = document.createElement("td");
+      ispPower.textContent = thruster.ispPower;
+      const mass = document.createElement("td");
+      mass.textContent = `${thruster.massKg} kg`;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(thruster.cost);
+      const progression = document.createElement("td");
+      fillProgressionCell(
+        progression,
+        "thruster",
+        index,
+        thruster,
+        () => unlockComponent("thruster", index),
+        () => equipUnlockedComponent("thruster", index)
+      );
+      [tier, thrusterCell, classThrust, ispPower, mass, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 NPT30-I2 is included with the starter spacecraft. Unlocked thrusters stay in your hangar. Catalog thrust and Isp/power descriptions are shown as supplied; in-game thrust force, Isp-based propellant flow, and electrical draw are scaled for playable burns. Unspecified chemical-thruster power draw and Tier 4–5 Isp are gameplay estimates.";
+    container.append(note);
+  }
+
+  function renderPowerProgression() {
+    const container = document.querySelector("#power-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.power}|${[...unlocked.power].join(",")}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "Power source progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table power-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>Power source (company)</th><th>Output / architecture</th>
+        <th>Eclipse / pointing feel</th><th>Mass</th><th>Est. cost (USD)</th><th>Progression</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    POWER_SOURCES.forEach((source, index) => {
+      const row = document.createElement("tr");
+      const isCurrent = index === upgrades.power;
+      if (isCurrent) row.className = "bus-tier-current";
+      else if (unlocked.power.has(index)) row.className = "bus-tier-owned";
+
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${source.tier}`;
+      const sourceCell = document.createElement("td");
+      sourceCell.textContent = source.model;
+      const company = document.createElement("span");
+      company.textContent = source.company;
+      sourceCell.append(company);
+      const output = document.createElement("td");
+      output.textContent = source.output;
+      const eclipseFeel = document.createElement("td");
+      eclipseFeel.textContent = source.eclipseFeel;
+      const mass = document.createElement("td");
+      mass.textContent = `${source.massKg} kg`;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(source.cost);
+      const progression = document.createElement("td");
+      fillProgressionCell(
+        progression,
+        "power",
+        index,
+        source,
+        () => unlockComponent("power", index),
+        () => equipUnlockedComponent("power", index)
+      );
+      [tier, sourceCell, output, eclipseFeel, mass, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 body-mounted panels are included with the starter spacecraft. Unlocked power sources stay in your hangar. Catalog output and eclipse/pointing descriptions are shown as supplied; solar arrays only charge in sunlight, while radioisotope and fission sources charge continuously. Gameplay wattage is simplified and scales with the equipped bus, and Tier 3/5 game outputs are estimates.";
     container.append(note);
   }
 
@@ -2656,8 +3337,6 @@
   }
 
   function upgradeEffect(key) {
-    const stats = componentStats();
-    if (key === "solar") return `${(stats.solarRate * 1000).toFixed(1)} recharge`;
     if (key === "collision") {
       return [
         "No satellite tracking",
