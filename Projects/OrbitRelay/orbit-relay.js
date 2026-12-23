@@ -6,7 +6,6 @@
   const EARTH_MU = MU_EARTH;
   const EARTH_ROTATION_S = 86164;
   const ATMOSPHERE_TOP_KM = 150;
-  const ATMOSPHERE_VISUAL_RADIUS_SCALE = 1.2;
   const ATMOSPHERE_SURFACE_DENSITY_KG_M3 = 0.004;
   const MAX_DRAG_ACCEL_MS2 = 300;
   const ATMOSPHERE_SPIN_GAIN = 0.004;
@@ -21,6 +20,18 @@
   const SATELLITE_COLLISION_RADIUS_KM = 160;
   const MAX_SATELLITES = 64;
   const GEO_ALTITUDE_KM = 35786;
+  const RADIAL_LOG_REFERENCE_ALTITUDE_KM = 700;
+  const EARTH_SCREEN_RADIUS_FRACTION = 0.5;
+  const EARTH_GEO_SCREEN_RADIUS_FRACTION = 0.16;
+  const EARTH_MIN_SCREEN_RADIUS_FRACTION = 0.08;
+  const GEO_START_VIEW_MULTIPLIER = 10;
+  const START_VIEW_ALTITUDE_KM = RADIAL_LOG_REFERENCE_ALTITUDE_KM * (
+    Math.exp(
+      ((1 - EARTH_SCREEN_RADIUS_FRACTION) *
+        Math.log1p(GEO_ALTITUDE_KM / RADIAL_LOG_REFERENCE_ALTITUDE_KM)) /
+      (GEO_START_VIEW_MULTIPLIER - EARTH_SCREEN_RADIUS_FRACTION)
+    ) - 1
+  );
   const SATELLITE_MIN_PERIGEE_KM = 165;
   const SATELLITE_NAMES = [
     "Aurora", "Beacon", "Cinder", "Draco", "Echo", "Falcon", "Gemini",
@@ -40,11 +51,89 @@
   const UPLINK_RATE_MB_S = 0.012;
   const DOWNLINK_RATE_MB_S = 0.025;
   const DATA_PACKAGE_REWARD_USD = 5000;
+  const SCORE_PER_PACKAGE = 1000;
+  const SCORE_PER_MB_UPLINK = 5;
+  const SCORE_PER_MB_DOWNLINK = 20;
+  const SCORE_PER_ALTITUDE_KM = 1;
+  const SCORE_ORBIT_INSERTION = 2500;
+  const HIGH_SCORE_KEY = "orbit-relay-high-scores-v1";
+  const HIGH_SCORE_LIMIT = 10;
+  const DEFAULT_STATION_ANGLES = { tx: -Math.PI / 2, rx: Math.PI };
 
   const LAUNCH_VEHICLES = [
-    { name: "Kestrel", thrustN: 3.0e6, dryMassKg: 8000, propellantKg: 55000, isp: 440, payloadKg: 2000 },
-    { name: "Peregrine", thrustN: 4.4e6, dryMassKg: 11000, propellantKg: 78000, isp: 452, payloadKg: 3600 },
-    { name: "Albatross", thrustN: 6.4e6, dryMassKg: 15500, propellantKg: 110000, isp: 460, payloadKg: 6000 }
+    {
+      tier: "Suborbital Sounding Rocket",
+      model: "Terrier-Improved Orion / Class",
+      company: "NASA / Sounding Rocket Program",
+      spec: "Suborbital ~100–110 km apogee; ~45–90 kg class",
+      feel: "No sustained orbit—instant reentry test; teaches link-window timing & telemetry bursts",
+      cost: 1500000,
+      payloadKg: 90,
+      thrustN: 0.5e6,
+      dryMassKg: 560,
+      propellantKg: 1500,
+      isp: 235,
+      dragAreaM2: 0.8,
+      suborbital: true
+    },
+    {
+      tier: "Air-Launched SmallSat",
+      model: "Pegasus / Pegasus XL",
+      company: "Northrop Grumman",
+      spec: "LEO up to ~443 kg (XL/heritage class)",
+      feel: "Air-drop head start reduces gravity losses, but tight fairing & legacy-era pricing",
+      cost: 25000000,
+      payloadKg: 443,
+      thrustN: 1.5e6,
+      dryMassKg: 3300,
+      propellantKg: 36000,
+      isp: 430,
+      dragAreaM2: 1.5,
+      airLaunchAltitudeKm: 12,
+      airLaunchSpeedKmS: 0.24
+    },
+    {
+      tier: "Dedicated Small Launcher",
+      model: "Electron",
+      company: "Rocket Lab",
+      spec: "LEO up to ~300 kg (SSO ~200 kg)",
+      feel: "Responsive, precision insertion for CubeSat/SmallSat buses with moderate margins",
+      cost: 7500000,
+      payloadKg: 300,
+      thrustN: 9.0e5,
+      dryMassKg: 1900,
+      propellantKg: 24000,
+      isp: 410,
+      dragAreaM2: 1.3
+    },
+    {
+      tier: "Light-Medium Solid Launcher",
+      model: "Vega",
+      company: "Avio / ESA heritage",
+      spec: "~1,430–1,500 kg to 700 km polar/SSO",
+      feel: "Higher initial altitude clears heavy drag quickly, less throttle/restart finesse",
+      cost: 37000000,
+      payloadKg: 1500,
+      thrustN: 2.6e6,
+      dryMassKg: 5000,
+      propellantKg: 68000,
+      isp: 440,
+      dragAreaM2: 2.5
+    },
+    {
+      tier: "Heavy Reusable Workhorse",
+      model: "Falcon 9 Block 5",
+      company: "SpaceX",
+      spec: "LEO up to ~22,800 kg expendable (~17,500 kg recovered)",
+      feel: "Massive bus/battery headroom and multi-payload rideshares; dominates late-game fleets",
+      cost: 74000000,
+      payloadKg: 22800,
+      thrustN: 9.0e6,
+      dryMassKg: 25000,
+      propellantKg: 430000,
+      isp: 465,
+      dragAreaM2: 9
+    }
   ];
 
   const BUS_TIERS = [
@@ -55,7 +144,7 @@
       payload: "0.3U payload volume",
       power: "Orbit-dependent (3.3 V / 5 V bus; sales-quoted)",
       cost: 85000,
-      gameMassKg: 620,
+      gameMassKg: 2,
       gameBufferMb: 20,
       gamePowerScale: 1
     },
@@ -66,7 +155,7 @@
       payload: "4U payload volume",
       power: "92–108 W solar array power",
       cost: 900000,
-      gameMassKg: 820,
+      gameMassKg: 8,
       gameBufferMb: 30,
       gamePowerScale: 1.3
     },
@@ -77,7 +166,7 @@
       payload: "85+ kg payload mass",
       power: "500 W peak (extensible to 1 kW)",
       cost: 2500000,
-      gameMassKg: 1100,
+      gameMassKg: 35,
       gameBufferMb: 45,
       gamePowerScale: 1.7
     },
@@ -88,7 +177,7 @@
       payload: "Up to 170–180 kg (config/orbit-dependent)",
       power: "High-Energy Photon: up to 600 W orbit-avg / 1.5 kW peak",
       cost: 8500000,
-      gameMassKg: 1500,
+      gameMassKg: 90,
       gameBufferMb: 65,
       gamePowerScale: 2.2
     },
@@ -99,7 +188,7 @@
       payload: "≥1,920 kg total (≥320 kg/port across 6 ports)",
       power: "800 W orbit-avg (GEO) / 250 W orbit-avg (LEO); 1,200 W BOL total",
       cost: 47500000,
-      gameMassKg: 2500,
+      gameMassKg: 250,
       gameBufferMb: 100,
       gamePowerScale: 2.8
     }
@@ -292,12 +381,6 @@
       costs: [30000, 80000, 180000],
       max: 3
     },
-    launcher: {
-      name: "Launch vehicle",
-      description: "Upgrade thrust, propellant, and payload capacity.",
-      costs: [450000, 1000000],
-      max: 2
-    },
     collision: {
       name: "Collision support",
       description: "Predicts future paths for other satellites. Level 1 adds short future trajectories for satellites above 1000 km; later levels extend the prediction to all orbits and full periods.",
@@ -310,6 +393,7 @@
   const ctx = canvas.getContext("2d");
   const statusEl = document.querySelector("#game-status");
   const separateButton = document.querySelector("#separate-btn");
+  const resetStationsButton = document.querySelector("#reset-stations-btn");
   const heldKeys = new Set();
   const stars = Array.from({ length: 155 }, (_, i) => {
     const seed = i * 127.1 + 311.7;
@@ -323,7 +407,26 @@
   });
 
   const upgrades = { bus: 0, antenna: 0, fuel: 0, battery: 0, solar: 0, launcher: 0, collision: 0 };
+  const unlocked = {
+    bus: new Set([0]),
+    antenna: new Set([0]),
+    fuel: new Set([0]),
+    battery: new Set([0]),
+    launcher: new Set([0])
+  };
+  const CONFIG_TIERS = {
+    bus: BUS_TIERS,
+    antenna: ANTENNAS,
+    fuel: FUEL_TANKS,
+    battery: BATTERY_TIERS,
+    launcher: LAUNCH_VEHICLES
+  };
   const career = { fundsUsd: 0, packages: 0, deliveredMb: 0 };
+  const stationAngles = { ...DEFAULT_STATION_ANGLES };
+  let stationDrag = null;
+  let hoveredStationId = null;
+  let viewGeometry = { cx: 0, cy: 0, earthRadiusPx: 0 };
+  let highScores = loadHighScores();
   let game = createGame();
   let width = 1;
   let height = 1;
@@ -386,6 +489,40 @@
     return LAUNCH_VEHICLES[upgrades.launcher];
   }
 
+  function launchStartPosition(vehicle) {
+    const altitudeKm = vehicle.airLaunchAltitudeKm || 0;
+    // Launch from the TX range at the bottom of Earth where the local horizon is horizontal.
+    return [0, (EARTH_RADIUS_KM + altitudeKm)];
+  }
+
+  function launchStartVelocity(vehicle) {
+    const speed = vehicle.airLaunchSpeedKmS || 0;
+    // Prograde at the bottom of Earth is toward positive x (counterclockwise orbit).
+    return [speed, 0];
+  }
+
+  function freshScoreBreakdown() {
+    return { packages: 0, uplink: 0, downlink: 0, altitude: 0, orbit: 0 };
+  }
+
+  function loadHighScores() {
+    try {
+      const raw = window.localStorage.getItem(HIGH_SCORE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((entry) => entry && Number.isFinite(entry.score)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHighScores() {
+    try {
+      window.localStorage.setItem(HIGH_SCORE_KEY, JSON.stringify(highScores));
+    } catch {
+      // Storage can be unavailable in private or restricted file contexts.
+    }
+  }
+
   function approximateBeamwidthDeg(gainDbi) {
     if (gainDbi <= 0.5) return 360;
     if (gainDbi <= 3.5) return 180;
@@ -406,16 +543,24 @@
 
   function createGame() {
     const stats = componentStats();
+    const vehicle = launchVehicle();
     return {
       phase: "ready",
       launchIgnited: false,
+      burnoutLogged: false,
       simSeconds: 0,
-      position: [0, -EARTH_RADIUS_KM],
+      position: launchStartPosition(vehicle),
       velocity: [0, 0],
       launchPitchDeg: 58,
-      launchFuel: launchVehicle().propellantKg,
+      launchFuel: vehicle.propellantKg,
       craftFuel: stats.fuelCapacityL,
       battery: stats.batteryCapacity,
+      score: 0,
+      maxAltitudeKm: 0,
+      scoreBreakdown: freshScoreBreakdown(),
+      runId: "",
+      flightRecorded: false,
+      finalScore: 0,
       attitude: 0,
       spinRate: 0,
       atmosphereDepth: 0,
@@ -455,15 +600,27 @@
 
   function startLaunch() {
     if (game.phase !== "ready") return;
-    if (craftMassKg() > launchVehicle().payloadKg) {
-      setStatus("The spacecraft is too heavy for this launch vehicle. Upgrade the launcher or reduce mass.");
+    const vehicle = launchVehicle();
+    if (craftMassKg() > vehicle.payloadKg) {
+      setStatus(`The spacecraft is too heavy for the ${vehicle.model} (${vehicle.payloadKg.toLocaleString()} kg limit). Equip a heavier launcher or lighten the craft.`);
       return;
     }
     game.phase = "launch";
+    finishStationDrag();
+    hoveredStationId = null;
+    canvas.style.cursor = "";
     game.launchIgnited = heldKeys.has("Space");
-    game.launchFuel = launchVehicle().propellantKg;
-    game.position = [0, -EARTH_RADIUS_KM];
-    game.velocity = [0, 0];
+    game.burnoutLogged = false;
+    game.launchFuel = vehicle.propellantKg;
+    game.position = launchStartPosition(vehicle);
+    game.velocity = launchStartVelocity(vehicle);
+    game.maxAltitudeKm = Math.max(0, magnitude(game.position) - EARTH_RADIUS_KM);
+    game.score = 0;
+    game.scoreBreakdown = freshScoreBreakdown();
+    game.finalScore = 0;
+    game.flightRecorded = false;
+    game.runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    hideFlightEndOverlay();
     game.trail = [];
     game.simSeconds = 0;
     game.dataStored = 0;
@@ -486,7 +643,10 @@
     game.nextSatelliteLaunchAt = 60;
     game.explosion = null;
     game.collisionName = "";
-    logEvent(`${launchVehicle().name} launch vehicle armed.`);
+    logEvent(`${vehicle.model} launch vehicle armed.`);
+    if (vehicle.airLaunchAltitudeKm) {
+      logEvent(`Air launch from ${vehicle.airLaunchAltitudeKm} km at ${vehicle.airLaunchSpeedKmS} km/s.`);
+    }
     setStatus(game.launchIgnited
       ? "Launch thrust active. Steer toward the horizon to build orbital speed."
       : "Launch armed. Hold Space to ignite and thrust; steer toward the horizon.");
@@ -500,7 +660,14 @@
     game.attitude = Math.atan2(game.velocity[1], game.velocity[0]);
     game.spinRate = 0;
     game.adcsActive = false;
-    logEvent("Spacecraft separated from launch vehicle.");
+    const forecast = predictOrbitPath();
+    if (forecast && forecast.bound && !forecast.collision) {
+      game.score += SCORE_ORBIT_INSERTION;
+      game.scoreBreakdown.orbit += SCORE_ORBIT_INSERTION;
+      logEvent(`Spacecraft separated. Orbital insertion bonus +${SCORE_ORBIT_INSERTION.toLocaleString()}.`);
+    } else {
+      logEvent("Spacecraft separated on a suborbital trajectory.");
+    }
     setStatus("Spacecraft separated. Arrows rotate the craft; thrust fires opposite the antenna. Hold Space to burn.");
     refreshUI();
   }
@@ -510,6 +677,7 @@
     document.querySelector("#thrust-btn").classList.remove("is-held");
     game = createGame();
     lastStatusKey = "";
+    hideFlightEndOverlay();
     document.querySelector("#mission-log").innerHTML = "<li>Flight reset. Vehicle ready on the pad.</li>";
     setStatus("Vehicle ready. Tune your launch angle and begin.");
     refreshUI();
@@ -519,10 +687,21 @@
     statusEl.textContent = message;
   }
 
+  function stationDefinition(id, angle, kind) {
+    const normal = [Math.cos(angle), Math.sin(angle)];
+    return {
+      id,
+      name: id.toUpperCase(),
+      position: mul(normal, EARTH_RADIUS_KM),
+      normal,
+      kind
+    };
+  }
+
   function stationDefinitions() {
     return [
-      { id: "tx", name: "TX", position: [EARTH_RADIUS_KM, 0], normal: [1, 0], kind: "uplink" },
-      { id: "rx", name: "RX", position: [-EARTH_RADIUS_KM, 0], normal: [-1, 0], kind: "downlink" }
+      stationDefinition("tx", stationAngles.tx, "uplink"),
+      stationDefinition("rx", stationAngles.rx, "downlink")
     ];
   }
 
@@ -530,6 +709,66 @@
     while (angle > Math.PI) angle -= Math.PI * 2;
     while (angle < -Math.PI) angle += Math.PI * 2;
     return angle;
+  }
+
+  function isStationPlacementAllowed() {
+    return game.phase === "ready";
+  }
+
+  function stationScreenPosition(station) {
+    return [
+      viewGeometry.cx + station.normal[0] * viewGeometry.earthRadiusPx,
+      viewGeometry.cy - station.normal[1] * viewGeometry.earthRadiusPx
+    ];
+  }
+
+  function stationAtCanvasPoint(point, hitRadius = 20) {
+    if (!viewGeometry.earthRadiusPx) return null;
+    let closest = null;
+    let closestDistance = Infinity;
+    for (const station of stationDefinitions()) {
+      const [sx, sy] = stationScreenPosition(station);
+      const distance = Math.hypot(point.x - sx, point.y - sy);
+      if (distance <= hitRadius && distance < closestDistance) {
+        closest = station;
+        closestDistance = distance;
+      }
+    }
+    return closest;
+  }
+
+  function canvasPointFromEvent(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  function updateStationDrag(event) {
+    if (!stationDrag || !viewGeometry.earthRadiusPx) return;
+    const point = canvasPointFromEvent(event);
+    stationAngles[stationDrag.id] = wrapAngle(
+      Math.atan2(-(point.y - viewGeometry.cy), point.x - viewGeometry.cx)
+    );
+  }
+
+  function finishStationDrag(event) {
+    if (!stationDrag) return;
+    const { pointerId } = stationDrag;
+    stationDrag = null;
+    if (canvas.hasPointerCapture && canvas.hasPointerCapture(pointerId)) {
+      canvas.releasePointerCapture(pointerId);
+    }
+    hoveredStationId = null;
+    canvas.style.cursor = isStationPlacementAllowed() ? "" : "default";
+  }
+
+  function resetStationPlacement() {
+    if (!isStationPlacementAllowed()) return;
+    finishStationDrag();
+    stationAngles.tx = DEFAULT_STATION_ANGLES.tx;
+    stationAngles.rx = DEFAULT_STATION_ANGLES.rx;
+    hoveredStationId = null;
+    canvas.style.cursor = "";
+    logEvent("TX and RX stations reset to their default locations.");
   }
 
   function antennaAxisAngle() {
@@ -599,16 +838,16 @@
       let steering = 0;
       if (heldKeys.has("ArrowUp") || heldKeys.has("ArrowRight")) steering += 1;
       if (heldKeys.has("ArrowDown") || heldKeys.has("ArrowLeft")) steering -= 1;
-      game.launchPitchDeg = clamp(game.launchPitchDeg + steering * 38 * realDt, 8, 88);
+      game.launchPitchDeg = clamp(game.launchPitchDeg + steering * 38 * realDt, 0, 88);
       return;
     }
     if (game.phase !== "orbit") return;
     let turn = 0;
     if (heldKeys.has("ArrowUp") || heldKeys.has("ArrowLeft")) turn += 1;
     if (heldKeys.has("ArrowDown") || heldKeys.has("ArrowRight")) turn -= 1;
-    if (!turn) return;
+    if (!turn || game.battery <= 0.05) return;
     game.attitude = wrapAngle(game.attitude + turn * radians(115) * realDt);
-    game.adcsActive = game.battery > 0;
+    game.adcsActive = true;
   }
 
   function spacecraftDryMass() {
@@ -797,13 +1036,13 @@
       game.launchFuel -= burnKg;
       const altitude = radius - EARTH_RADIUS_KM;
       if (altitude > 18 && !heldKeys.size) {
-        game.launchPitchDeg = Math.max(7, game.launchPitchDeg - 0.52 * dt);
+        game.launchPitchDeg = Math.max(0, game.launchPitchDeg - 0.52 * dt);
       }
     }
 
     if (game.phase === "orbit") {
       const direction = thrustDirection();
-      if (heldKeys.has("Space") && game.craftFuel > 0 && game.battery > 0) {
+      if (heldKeys.has("Space") && game.craftFuel > 0 && game.battery > 0.05) {
         const thrustAcceleration = MANEUVER_ACCEL_KM_S2_AT_700KG * (700 / Math.max(craftMass, 300));
         acceleration = add(acceleration, mul(direction, thrustAcceleration));
         game.craftFuel = Math.max(0, game.craftFuel - MANEUVER_FUEL_FLOW_L_S * dt);
@@ -819,7 +1058,7 @@
       // Atmospheric density rises linearly from zero at the top of the layer to max at the surface.
       const density = ATMOSPHERE_SURFACE_DENSITY_KG_M3 * atmosphereDepth;
       const speedMs = speed * 1000;
-      const area = game.phase === "launch" ? 9 : 2;
+      const area = game.phase === "launch" ? (launchVehicle().dragAreaM2 || 9) : 2;
       const dragMs2 = Math.min(MAX_DRAG_ACCEL_MS2, 0.5 * density * speedMs ** 2 * 1.2 * area / Math.max(craftMass, 1));
       const dragKmS2 = dragMs2 / 1000;
       game.dragKmS2 = dragKmS2;
@@ -827,7 +1066,7 @@
       if (game.phase === "orbit") {
         const angularMomentumSign = Math.sign(game.position[0] * game.velocity[1] - game.position[1] * game.velocity[0]) || 1;
         game.spinRate = clamp(
-          game.spinRate + angularMomentumSign * dragKmS2 * ATMOSPHERE_SPIN_GAIN * dt,
+          game.spinRate + angularMomentumSign * (dragKmS2) * ATMOSPHERE_SPIN_GAIN * dt,
           -ATMOSPHERE_MAX_SPIN_RAD_S,
           ATMOSPHERE_MAX_SPIN_RAD_S
         );
@@ -840,6 +1079,15 @@
       game.attitude = wrapAngle(game.attitude + game.spinRate * dt);
     }
     const currentRadius = magnitude(game.position);
+    if (game.phase === "launch" || game.phase === "orbit") {
+      const liveAltitudeKm = Math.max(0, currentRadius - EARTH_RADIUS_KM);
+      if (liveAltitudeKm > game.maxAltitudeKm) {
+        const altitudeGain = (liveAltitudeKm - game.maxAltitudeKm) * SCORE_PER_ALTITUDE_KM;
+        game.score += altitudeGain;
+        game.scoreBreakdown.altitude += altitudeGain;
+        game.maxAltitudeKm = liveAltitudeKm;
+      }
+    }
     if (currentRadius < EARTH_RADIUS_KM) {
       game.position = mul(normalize(game.position), EARTH_RADIUS_KM);
       if (game.phase === "orbit" || dot(game.velocity, radial) < 0) {
@@ -890,18 +1138,25 @@
         const received = Math.min(components.dataBufferMb - game.dataStored, UPLINK_RATE_MB_S * dt);
         game.dataStored += received;
         game.totalReceived += received;
+        game.score += received * SCORE_PER_MB_UPLINK;
+        game.scoreBreakdown.uplink += received * SCORE_PER_MB_UPLINK;
       }
       if (rxGood) {
         const sent = Math.min(game.dataStored, DOWNLINK_RATE_MB_S * components.txDataRateScale * dt);
         game.dataStored -= sent;
         game.totalDownlinked += sent;
         career.deliveredMb += sent;
+        game.score += sent * SCORE_PER_MB_DOWNLINK;
+        game.scoreBreakdown.downlink += sent * SCORE_PER_MB_DOWNLINK;
         const packages = Math.floor(game.totalDownlinked / 5);
         if (packages > game.awardedPackages) {
-          const earned = (packages - game.awardedPackages) * DATA_PACKAGE_REWARD_USD;
+          const newPackages = packages - game.awardedPackages;
+          const earned = newPackages * DATA_PACKAGE_REWARD_USD;
           career.fundsUsd += earned;
-          career.packages += packages - game.awardedPackages;
+          career.packages += newPackages;
           game.awardedPackages = packages;
+          game.score += newPackages * SCORE_PER_PACKAGE;
+          game.scoreBreakdown.packages += newPackages * SCORE_PER_PACKAGE;
           logEvent(`Science package delivered. +${formatUsd(earned)}.`);
         }
       }
@@ -922,7 +1177,10 @@
 
     if (game.phase === "launch" && game.launchFuel <= 0 && !game.burnoutLogged) {
       game.burnoutLogged = true;
-      logEvent("Launch vehicle burnout. Separate the spacecraft to begin orbital operations.");
+      const vehicle = launchVehicle();
+      logEvent(vehicle.suborbital
+        ? "Sounding rocket burnout. Coast toward apogee, then separate the payload for a brief telemetry window."
+        : "Launch vehicle burnout. Separate the spacecraft to begin orbital operations.");
     }
   }
 
@@ -940,6 +1198,7 @@
       if (game.trail.length > 700) game.trail.shift();
     }
     updateStatus();
+    recordFlightEndIfNeeded();
     refreshUI();
     drawGame();
     requestAnimationFrame(stepFrame);
@@ -947,10 +1206,11 @@
 
   function updateStatus() {
     if (game.phase === "ready") {
-      const overPayload = fullSpacecraftMassKg() > launchVehicle().payloadKg;
+      const vehicle = launchVehicle();
+      const overPayload = fullSpacecraftMassKg() > vehicle.payloadKg;
       setStatus(overPayload
-        ? "Payload exceeds this launch vehicle's limit. Upgrade the launcher or lighten the spacecraft."
-        : "Vehicle ready. Use arrows to tune launch pitch, then hold Space to launch.");
+        ? `Payload exceeds the ${vehicle.model}'s ${vehicle.payloadKg.toLocaleString()} kg limit. Equip a heavier launcher or lighten the spacecraft.`
+        : `${vehicle.model} ready. Use arrows to tune launch pitch, then hold Space to launch.`);
       return;
     }
     if (game.phase === "launch") {
@@ -960,6 +1220,8 @@
           : heldKeys.has("Space")
             ? "Launch thrust active. Steer toward the horizon to build orbital speed."
             : "Engine off. Hold Space to resume the launch burn.");
+      } else if (launchVehicle().suborbital) {
+        setStatus("Sounding rocket burnout. Coast toward apogee, then separate the payload for a brief telemetry window before reentry.");
       } else {
         setStatus("Launch vehicle burnout. Separate the spacecraft to take control.");
       }
@@ -985,7 +1247,7 @@
     } else if (rx.visible && rx.margin < 0) {
       setStatus(`RX station in view, but link margin is ${rx.margin.toFixed(1)} dB. Improve pointing or antenna gain.`);
     } else if (game.battery <= 0.05) {
-      setStatus("Battery depleted. Rotate the craft to point the solar panels toward the Sun, then recharge.");
+      setStatus("Battery depleted. Attitude control and thrusters are offline until the panels recharge in sunlight.");
     } else if (heldKeys.has("Space")) {
       setStatus("Thrusters firing opposite the antenna. Release Space to coast.");
     } else {
@@ -1013,29 +1275,71 @@
     drawStars();
 
     const hudWidth = Math.min(width * 0.38, width < 520 ? 124 : 230);
-    const range = Math.max(EARTH_RADIUS_KM * 1.52, magnitude(game.position) * 1.28);
-    const scale = Math.min(width, height) * 0.43 / range;
     const cx = (width + hudWidth) * 0.5 + Math.min(8, width * 0.02);
     const cy = height * 0.5;
-    const center = [cx, cy];
-    const toScreen = (p) => [cx + p[0] * scale, cy - p[1] * scale];
-    const earthRadiusPx = EARTH_RADIUS_KM * scale;
+    const maxRadiusPx = Math.max(60, Math.min((width - hudWidth) * 0.5 - 12, height * 0.44));
+    const orbitForecast = game.phase === "orbit" ? predictOrbitPath() : null;
+    const craftRadiusKm = magnitude(game.position);
+    const craftAltitudeKm = Math.max(0, craftRadiusKm - EARTH_RADIUS_KM);
+    let orbitApogeeAltitudeKm = craftAltitudeKm;
+    if (orbitForecast && orbitForecast.points.length) {
+      for (const point of orbitForecast.points) {
+        orbitApogeeAltitudeKm = Math.max(orbitApogeeAltitudeKm, magnitude(point) - EARTH_RADIUS_KM);
+      }
+    }
+    // Log-distance compression keeps LEO close to Earth while letting the camera zoom out toward GEO.
+    const withViewMargin = (altitudeKm, fraction) => altitudeKm + 100 + altitudeKm * fraction;
+    const viewAltitudeKm = Math.max(
+      START_VIEW_ALTITUDE_KM,
+      withViewMargin(craftAltitudeKm, 0.1),
+      withViewMargin(orbitApogeeAltitudeKm, 0.06)
+    );
+    const earthZoomFraction = clamp(
+      Math.log(viewAltitudeKm / START_VIEW_ALTITUDE_KM) /
+        Math.log(GEO_ALTITUDE_KM / START_VIEW_ALTITUDE_KM),
+      0,
+      2
+    );
+    const earthScreenFraction = clamp(
+      EARTH_SCREEN_RADIUS_FRACTION -
+        (EARTH_SCREEN_RADIUS_FRACTION - EARTH_GEO_SCREEN_RADIUS_FRACTION) * earthZoomFraction,
+      EARTH_MIN_SCREEN_RADIUS_FRACTION,
+      EARTH_SCREEN_RADIUS_FRACTION
+    );
+    const earthRadiusPx = maxRadiusPx * earthScreenFraction;
+    const radialLogSpan = Math.log1p(viewAltitudeKm / RADIAL_LOG_REFERENCE_ALTITUDE_KM);
+    const radiusToScreen = (radiusKm) => {
+      if (radiusKm < EARTH_RADIUS_KM) {
+        return earthRadiusPx * Math.max(0, radiusKm) / EARTH_RADIUS_KM;
+      }
+      const altitude = radiusKm - EARTH_RADIUS_KM;
+      const fraction = Math.log1p(altitude / RADIAL_LOG_REFERENCE_ALTITUDE_KM) / radialLogSpan;
+      return earthRadiusPx + (maxRadiusPx - earthRadiusPx) * fraction;
+    };
+    // Log-distance compression keeps LEO close to Earth while letting the camera zoom out toward GEO.
+    const toScreen = (p) => {
+      const radius = Math.hypot(p[0], p[1]);
+      if (radius <= 0) return [cx, cy];
+      const screenRadius = radiusToScreen(radius);
+      return [cx + (p[0] / radius) * screenRadius, cy - (p[1] / radius) * screenRadius];
+    };
+    const scale = earthRadiusPx / EARTH_RADIUS_KM;
+    viewGeometry = { cx, cy, earthRadiusPx };
 
-    drawOrbitGuides(cx, cy, scale, earthRadiusPx);
-    drawAtmosphere(cx, cy, scale, earthRadiusPx);
+    drawOrbitGuides(cx, cy, radiusToScreen, maxRadiusPx);
+    drawAtmosphere(cx, cy, radiusToScreen, earthRadiusPx);
     drawEarth(cx, cy, earthRadiusPx);
-    drawSunMarker(game.sunDirection, cx, cy, earthRadiusPx);
+    drawSunMarker(game.sunDirection, cx, cy, earthRadiusPx, maxRadiusPx);
     drawGroundStations(toScreen, scale);
     drawTrail(toScreen);
     drawSatelliteTrajectories(toScreen);
     drawOtherSatellites(toScreen, scale);
-    const orbitForecast = game.phase === "orbit" ? predictOrbitPath() : null;
     drawFutureOrbit(toScreen, orbitForecast);
     drawLinkLines(toScreen);
     drawLaunchAim(toScreen, scale);
     drawAntennaLobe(toScreen, scale);
+    drawThrustFlame(toScreen, scale);
     drawSpacecraft(toScreen, scale);
-    drawThrustVector(toScreen, scale);
     drawExplosion(toScreen);
     drawCanvasHud(cx, cy, earthRadiusPx, hudWidth);
     drawCollisionWarning(orbitForecast, cx, cy, earthRadiusPx, hudWidth);
@@ -1052,30 +1356,33 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawOrbitGuides(cx, cy, scale, earthRadiusPx) {
+  function drawOrbitGuides(cx, cy, radiusToScreen, maxRadiusPx) {
     ctx.save();
     ctx.strokeStyle = "rgba(166, 190, 231, 0.16)";
     ctx.lineWidth = 1;
-    for (const altitude of [200, 2000, 10000, 30000]) {
-      const radius = (EARTH_RADIUS_KM + altitude) * scale;
-      if (radius < Math.max(width, height) * 0.75) {
+    for (const altitude of [200, 2000, 10000, GEO_ALTITUDE_KM]) {
+      const radius = radiusToScreen(EARTH_RADIUS_KM + altitude);
+      if (radius <= maxRadiusPx * 1.02) {
         ctx.beginPath();
         ctx.setLineDash(altitude === 200 ? [3, 5] : [1, 7]);
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.stroke();
+        if (altitude === GEO_ALTITUDE_KM) {
+          canvasLabel("GEO", cx + radius * Math.SQRT1_2, cy - radius * Math.SQRT1_2 - 8, "rgba(166, 190, 231, 0.58)", 8);
+        }
       }
     }
     ctx.setLineDash([]);
     ctx.restore();
   }
 
-  function drawAtmosphere(cx, cy, scale, earthRadiusPx) {
-    // Drawn thicker than the physical drag region: 1/5 of Earth's radius outside the surface.
-    const topRadius = earthRadiusPx * ATMOSPHERE_VISUAL_RADIUS_SCALE;
+  function drawAtmosphere(cx, cy, radiusToScreen, earthRadiusPx) {
+    const topRadius = radiusToScreen(EARTH_RADIUS_KM + ATMOSPHERE_TOP_KM);
     if (topRadius <= earthRadiusPx) return;
-    // Opacity/density increases linearly from the top of the layer down to Earth's surface.
+    // Opacity/density increases from the top of the atmospheric layer down to Earth's surface.
     const layer = ctx.createRadialGradient(cx, cy, earthRadiusPx, cx, cy, topRadius);
     layer.addColorStop(0, "rgba(96, 186, 255, 0.58)");
+    layer.addColorStop(0.6, "rgba(84, 170, 250, 0.28)");
     layer.addColorStop(1, "rgba(72, 154, 245, 0)");
     ctx.save();
     ctx.fillStyle = layer;
@@ -1132,8 +1439,8 @@
     ctx.fillText("EARTH", cx, cy + radius * 0.78);
   }
 
-  function drawSunMarker(direction, cx, cy, earthRadiusPx) {
-    const distance = Math.max(Math.min(width, height) * 0.39, earthRadiusPx * 1.55);
+  function drawSunMarker(direction, cx, cy, earthRadiusPx, maxRadiusPx) {
+    const distance = Math.max(earthRadiusPx * 1.55, maxRadiusPx * 1.08);
     const x = cx + direction[0] * distance;
     const y = cy - direction[1] * distance;
     const glow = ctx.createRadialGradient(x, y, 2, x, y, 26);
@@ -1151,10 +1458,25 @@
   }
 
   function drawGroundStations(toScreen, scale) {
+    const interactive = isStationPlacementAllowed();
     for (const station of stationDefinitions()) {
       const [x, y] = toScreen(station.position);
       const color = station.id === "tx" ? "#ffb866" : "#62d8d1";
       const normal = station.normal;
+      const active = interactive && (stationDrag?.id === station.id ||
+        (!stationDrag && hoveredStationId === station.id));
+      ctx.save();
+      if (interactive) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = active ? 0.95 : 0.5;
+        ctx.lineWidth = active ? 2 : 1.2;
+        ctx.setLineDash(active ? [] : [3, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, active ? 11 : 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1163,9 +1485,11 @@
       ctx.stroke();
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+      ctx.arc(x, y, active ? 4.8 : 4.2, 0, Math.PI * 2);
       ctx.fill();
-      canvasLabel(station.id, x + normal[0] * 19, y - normal[1] * 19 + 3, color, 10);
+      const label = active ? `${station.id} · DRAG` : station.id;
+      canvasLabel(label, x + normal[0] * 19, y - normal[1] * 19 + 3, color, 10);
+      ctx.restore();
     }
   }
 
@@ -1464,35 +1788,43 @@
     canvasLabel(`${Math.round(game.launchPitchDeg)}°`, endX, endY - 12, color, 10);
   }
 
-  function drawThrustVector(toScreen, scale) {
+  function drawThrustFlame(toScreen, scale) {
     if (game.phase !== "orbit") return;
-    const direction = thrustDirection();
-    if (magnitude(direction) === 0) return;
+    if (!heldKeys.has("Space") || game.craftFuel <= 0 || game.battery <= 0.05) return;
     const [x, y] = toScreen(game.position);
-    const length = Math.max(38, EARTH_RADIUS_KM * scale * 0.34);
-    const endX = x + direction[0] * length;
-    const endY = y - direction[1] * length;
-    const color = heldKeys.has("Space") ? "#75f0d0" : "#b9d8ff";
-    const screenDirection = [direction[0], -direction[1]];
-    const perpendicular = [-screenDirection[1], screenDirection[0]];
+    const size = clamp(6 + Math.log2(Math.max(1, scale * 1200)), 6, 13);
+    const thrust = thrustDirection();
+    // Thrust fires along `thrust`; exhaust flame trails in the opposite direction.
+    // Rigidly tied to the same screen rotation as the spacecraft and antenna lobe.
+    const exhaustAngle = Math.atan2(thrust[1], -thrust[0]);
+    const base = size * 0.55;
+    const halfWidth = size * 0.62;
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.globalAlpha = heldKeys.has("Space") ? 0.98 : 0.72;
-    ctx.lineWidth = heldKeys.has("Space") ? 2.8 : 1.8;
-    ctx.setLineDash(heldKeys.has("Space") ? [] : [5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(endX, endY);
-    ctx.lineTo(endX - screenDirection[0] * 11 + perpendicular[0] * 5, endY - screenDirection[1] * 11 + perpendicular[1] * 5);
-    ctx.lineTo(endX - screenDirection[0] * 11 - perpendicular[0] * 5, endY - screenDirection[1] * 11 - perpendicular[1] * 5);
-    ctx.closePath();
-    ctx.fill();
-    canvasLabel(heldKeys.has("Space") ? "THRUST" : "THRUST · OPPOSITE ANTENNA", endX, endY - 11, color, 9);
+    ctx.translate(x, y);
+    ctx.rotate(exhaustAngle);
+    ctx.shadowColor = "rgba(255, 140, 55, 0.85)";
+    ctx.shadowBlur = size * 0.9;
+    const drawTongue = (length, width, fill) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(base, -halfWidth * width);
+      ctx.quadraticCurveTo(base + length * 0.55, -halfWidth * width * 0.85, base + length, 0);
+      ctx.quadraticCurveTo(base + length * 0.55, halfWidth * width * 0.85, base, halfWidth * width);
+      ctx.closePath();
+      ctx.fill();
+    };
+    const outerLength = size * (2.2 + Math.random() * 1.3);
+    const outerFill = ctx.createLinearGradient(base, 0, base + outerLength, 0);
+    outerFill.addColorStop(0, "rgba(255, 214, 120, 0.96)");
+    outerFill.addColorStop(0.4, "rgba(255, 150, 60, 0.8)");
+    outerFill.addColorStop(1, "rgba(255, 82, 28, 0)");
+    drawTongue(outerLength, 1, outerFill);
+    const innerLength = outerLength * (0.55 + Math.random() * 0.12);
+    const innerFill = ctx.createLinearGradient(base, 0, base + innerLength, 0);
+    innerFill.addColorStop(0, "rgba(255, 252, 235, 0.98)");
+    innerFill.addColorStop(0.55, "rgba(255, 224, 140, 0.72)");
+    innerFill.addColorStop(1, "rgba(255, 190, 90, 0)");
+    drawTongue(innerLength, 0.58, innerFill);
     ctx.restore();
   }
 
@@ -1619,16 +1951,6 @@
       ctx.moveTo(0, -size * 0.9);
       ctx.lineTo(0, -size * 2.5);
       ctx.stroke();
-      if (game.craftFuel > 0 && game.battery > 0 && heldKeys.has("Space")) {
-        // Thrust fires opposite the antenna axis, which is local -y; exhaust trails toward local +y.
-        ctx.fillStyle = "rgba(255, 150, 79, 0.85)";
-        ctx.beginPath();
-        ctx.moveTo(-size * 0.3, size * 0.7);
-        ctx.lineTo(0, size * (1.9 + Math.random() * 0.7));
-        ctx.lineTo(size * 0.3, size * 0.7);
-        ctx.closePath();
-        ctx.fill();
-      }
     }
     ctx.restore();
   }
@@ -1747,7 +2069,7 @@
         : game.phase === "orbit"
           ? compact
             ? "ARROWS ROTATE · SPACE THRUSTS"
-            : "ARROWS ROTATE · THRUST OPPOSITE ANTENNA"
+            : "USE ARROWS TO ROTATE"
           : "FLIGHT ENDED";
     const promptFont = compact ? 9 : Math.max(11, Math.min(15, width * 0.02));
     ctx.font = `900 ${promptFont}px system-ui, sans-serif`;
@@ -1779,22 +2101,134 @@
     ctx.fillText(text, x, y);
   }
 
+  function scoreBreakdownRows() {
+    const breakdown = game.scoreBreakdown;
+    return [
+      ["Altitude", Math.round(breakdown.altitude)],
+      ["Uplink telemetry", Math.round(breakdown.uplink)],
+      ["Downlink data", Math.round(breakdown.downlink)],
+      ["Science packages", Math.round(breakdown.packages)],
+      ["Orbit insertion", Math.round(breakdown.orbit)]
+    ].filter(([, value]) => value > 0);
+  }
+
+  function outcomeLabel() {
+    if (game.phase === "destroyed") {
+      return `Collision with ${game.collisionName || "satellite"}`;
+    }
+    if (game.scoreBreakdown.orbit > 0) return "Earth impact";
+    return launchVehicle().suborbital ? "Suborbital reentry" : "Launch ended on Earth";
+  }
+
+  function hideFlightEndOverlay() {
+    const overlay = document.querySelector("#flight-end-overlay");
+    if (overlay) overlay.hidden = true;
+  }
+
+  function saveRunHighScore(entry) {
+    highScores = [...highScores, entry]
+      .sort((a, b) => b.score - a.score || String(b.date).localeCompare(String(a.date)))
+      .slice(0, HIGH_SCORE_LIMIT);
+    saveHighScores();
+  }
+
+  function renderHighScores(currentRunId) {
+    const list = document.querySelector("#high-score-list");
+    if (!list) return;
+    list.innerHTML = "";
+    if (!highScores.length) {
+      const item = document.createElement("li");
+      item.className = "high-score-empty";
+      item.textContent = "No flights recorded yet.";
+      list.append(item);
+      return;
+    }
+    highScores.forEach((entry, index) => {
+      const item = document.createElement("li");
+      item.className = "high-score-item";
+      if (entry.id && entry.id === currentRunId) item.classList.add("is-current");
+      const rank = document.createElement("span");
+      rank.className = "high-score-rank";
+      rank.textContent = `${index + 1}`;
+      const score = document.createElement("strong");
+      score.className = "high-score-points";
+      score.textContent = entry.score.toLocaleString();
+      const meta = document.createElement("span");
+      meta.className = "high-score-meta";
+      meta.textContent = `${entry.vehicle || "Unknown vehicle"} · ${entry.outcome || "Flight ended"}`;
+      item.append(rank, score, meta);
+      list.append(item);
+    });
+  }
+
+  function showFlightEndOverlay(entry) {
+    const overlay = document.querySelector("#flight-end-overlay");
+    if (!overlay) return;
+    document.querySelector("#final-score-value").textContent = entry.score.toLocaleString();
+    document.querySelector("#final-flight-reason").textContent = `${entry.vehicle} · ${entry.outcome} · Max altitude ${entry.maxAltitudeKm.toLocaleString()} km`;
+    const breakdown = document.querySelector("#score-breakdown");
+    breakdown.innerHTML = "";
+    scoreBreakdownRows().forEach(([label, value]) => {
+      const row = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = `+${value.toLocaleString()}`;
+      row.append(dt, dd);
+      breakdown.append(row);
+    });
+    if (!breakdown.children.length) {
+      const empty = document.createElement("div");
+      empty.className = "high-score-empty";
+      empty.textContent = "No score earned on this run.";
+      breakdown.append(empty);
+    }
+    renderHighScores(game.runId);
+    overlay.hidden = false;
+  }
+
+  function recordFlightEndIfNeeded() {
+    if (game.flightRecorded) return;
+    if (game.phase !== "crashed" && game.phase !== "destroyed") return;
+    game.flightRecorded = true;
+    const finalScore = Math.max(0, Math.round(game.score));
+    game.finalScore = finalScore;
+    const vehicle = launchVehicle();
+    const entry = {
+      id: game.runId || `${Date.now()}`,
+      score: finalScore,
+      vehicle: vehicle.model,
+      tier: vehicle.tier,
+      outcome: outcomeLabel(),
+      packages: game.awardedPackages,
+      maxAltitudeKm: Math.round(game.maxAltitudeKm),
+      date: new Date().toISOString()
+    };
+    saveRunHighScore(entry);
+    showFlightEndOverlay(entry);
+  }
+
   function refreshUI() {
     const stats = componentStats();
+    const scoreEl = document.querySelector("#score-value");
+    const scoreText = Math.round(game.score).toLocaleString();
+    if (scoreEl.textContent !== scoreText) scoreEl.textContent = scoreText;
     document.querySelector("#packages-value").textContent = career.packages.toLocaleString();
     document.querySelector("#total-data-value").textContent = `${career.deliveredMb.toFixed(1)} MB`;
     const overPayload = fullSpacecraftMassKg() > launchVehicle().payloadKg;
     separateButton.disabled = game.phase !== "launch" || !game.launchIgnited;
+    resetStationsButton.disabled = !isStationPlacementAllowed();
     const thrustButton = document.querySelector("#thrust-btn");
     thrustButton.disabled = (game.phase === "ready" && overPayload) ||
       (game.phase !== "ready" && game.phase !== "launch" && game.phase !== "orbit");
     thrustButton.textContent = game.phase === "ready"
-      ? "Hold to launch · Space"
+      ? (overPayload ? "Payload too heavy" : "Hold to launch · Space")
       : game.phase === "orbit"
         ? "Thrust opposite antenna · Space"
         : "Hold to thrust · Space";
     thrustButton.classList.toggle("is-held", heldKeys.has("Space"));
-    document.querySelector("#upgrade-lock").textContent = game.phase === "ready" ? "Available before launch" : "Reset flight to upgrade";
+    document.querySelector("#upgrade-lock").textContent = game.phase === "ready" ? "Available before launch" : "Reset flight to configure";
+    renderLaunchProgression();
     renderBusProgression();
     renderAntennaProgression();
     renderBatteryProgression();
@@ -1802,9 +2236,148 @@
     renderUpgrades();
   }
 
+  const CONFIG_LABELS = {
+    bus: "bus",
+    antenna: "antenna",
+    battery: "battery",
+    fuel: "propellant tank",
+    launcher: "launch vehicle"
+  };
+
+  function configDisplayName(kind, item) {
+    return item.model || item.type || item.tier;
+  }
+
+  function fillProgressionCell(cell, kind, index, item, unlockHandler, equipHandler) {
+    const isEquipped = upgrades[kind] === index;
+    const isUnlocked = unlocked[kind].has(index);
+    if (isEquipped) {
+      cell.textContent = "Equipped";
+      const badge = document.createElement("span");
+      badge.className = "bus-tier-state";
+      badge.textContent = "Current";
+      cell.append(badge);
+      return;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "bus-upgrade-button";
+    if (isUnlocked) {
+      button.textContent = "Equip";
+      button.disabled = game.phase !== "ready";
+      button.addEventListener("click", equipHandler);
+    } else {
+      button.textContent = `Unlock · ${formatUsd(item.cost)}`;
+      button.disabled = game.phase !== "ready" || career.fundsUsd < item.cost;
+      button.addEventListener("click", unlockHandler);
+    }
+    cell.append(button);
+  }
+
+  function syncCraftConfiguration() {
+    const stats = componentStats();
+    if (game.phase !== "ready") return;
+    game.craftFuel = stats.fuelCapacityL;
+    game.battery = stats.batteryCapacity;
+    const vehicle = launchVehicle();
+    game.launchFuel = vehicle.propellantKg;
+    game.position = launchStartPosition(vehicle);
+    game.velocity = [0, 0];
+    game.trail = [];
+    game.atmosphereDepth = 0;
+    game.dragKmS2 = 0;
+    game.powerDrawW = POWER_WATTS.idle;
+    game.powerMode = "IDLE";
+  }
+
+  function unlockComponent(kind, index) {
+    if (game.phase !== "ready") return;
+    const tiers = CONFIG_TIERS[kind];
+    const item = tiers[index];
+    if (!item || unlocked[kind].has(index) || career.fundsUsd < item.cost) return;
+    career.fundsUsd -= item.cost;
+    unlocked[kind].add(index);
+    upgrades[kind] = index;
+    syncCraftConfiguration();
+    logEvent(`Unlocked ${CONFIG_LABELS[kind]} Tier ${index + 1}: ${configDisplayName(kind, item)}.`);
+    setStatus(`${configDisplayName(kind, item)} unlocked and configured.`);
+    refreshUI();
+  }
+
+  function equipUnlockedComponent(kind, index) {
+    if (game.phase !== "ready") return;
+    const item = CONFIG_TIERS[kind][index];
+    if (!item || !unlocked[kind].has(index) || upgrades[kind] === index) return;
+    upgrades[kind] = index;
+    syncCraftConfiguration();
+    logEvent(`Configured ${CONFIG_LABELS[kind]} Tier ${index + 1}: ${configDisplayName(kind, item)}.`);
+    setStatus(`${configDisplayName(kind, item)} configured.`);
+    refreshUI();
+  }
+
+  function renderLaunchProgression() {
+    const container = document.querySelector("#launcher-progression");
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.launcher}|${[...unlocked.launcher].join(",")}`;
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = "";
+
+    const title = document.createElement("h3");
+    title.className = "progression-title";
+    title.textContent = "Launch vehicle progression";
+    container.append(title);
+    const scroll = document.createElement("div");
+    scroll.className = "bus-table-scroll";
+    const table = document.createElement("table");
+    table.className = "bus-table launcher-table";
+    table.innerHTML = `
+      <thead><tr>
+        <th>Tier</th><th>Launch vehicle (provider)</th><th>Regime &amp; payload spec</th>
+        <th>Gameplay feel (insertion, drag &amp; budget)</th><th>Est. cost (USD)</th><th>Hangar</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+    LAUNCH_VEHICLES.forEach((vehicle, index) => {
+      const row = document.createElement("tr");
+      if (index === upgrades.launcher) row.className = "bus-tier-current";
+      else if (unlocked.launcher.has(index)) row.className = "bus-tier-owned";
+      const tier = document.createElement("td");
+      tier.textContent = `${index + 1}. ${vehicle.tier}`;
+      const vehicleCell = document.createElement("td");
+      vehicleCell.textContent = vehicle.model;
+      const company = document.createElement("span");
+      company.textContent = vehicle.company;
+      vehicleCell.append(company);
+      const spec = document.createElement("td");
+      spec.textContent = vehicle.spec;
+      const feel = document.createElement("td");
+      feel.textContent = vehicle.feel;
+      const cost = document.createElement("td");
+      cost.textContent = formatUsd(vehicle.cost);
+      const progression = document.createElement("td");
+      fillProgressionCell(
+        progression,
+        "launcher",
+        index,
+        vehicle,
+        () => unlockComponent("launcher", index),
+        () => equipUnlockedComponent("launcher", index)
+      );
+      [tier, vehicleCell, spec, feel, cost, progression].forEach((cell) => row.append(cell));
+      body.append(row);
+    });
+    table.append(body);
+    scroll.append(table);
+    container.append(scroll);
+
+    const note = document.createElement("p");
+    note.className = "bus-data-note";
+    note.textContent = "Tier 1 is included with the starter program. Unlocking a vehicle adds it to your hangar permanently, and every unlocked vehicle stays selectable. The Tier 1 sounding rocket is suborbital and cannot sustain orbit.";
+    container.append(note);
+  }
+
   function renderBusProgression() {
     const container = document.querySelector("#bus-progression");
-    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.bus}`;
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.bus}|${[...unlocked.bus].join(",")}`;
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.innerHTML = "";
@@ -1826,9 +2399,8 @@
     BUS_TIERS.forEach((bus, index) => {
       const row = document.createElement("tr");
       const isCurrent = index === upgrades.bus;
-      const isNext = index === upgrades.bus + 1;
       if (isCurrent) row.className = "bus-tier-current";
-      if (isNext) row.className = "bus-tier-next";
+      else if (unlocked.bus.has(index)) row.className = "bus-tier-owned";
       const values = [
         `${index + 1}. ${bus.tier}`,
         `${bus.model} (${bus.company})`,
@@ -1850,23 +2422,14 @@
       });
 
       const progression = document.createElement("td");
-      if (isCurrent) {
-        progression.textContent = "Installed";
-        const badge = document.createElement("span");
-        badge.className = "bus-tier-state";
-        badge.textContent = "Current";
-        progression.append(badge);
-      } else if (isNext) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "bus-upgrade-button";
-        button.textContent = `Upgrade · ${formatUsd(bus.cost)}`;
-        button.disabled = game.phase !== "ready" || career.fundsUsd < bus.cost;
-        button.addEventListener("click", buyBusUpgrade);
-        progression.append(button);
-      } else {
-        progression.textContent = "Locked";
-      }
+      fillProgressionCell(
+        progression,
+        "bus",
+        index,
+        bus,
+        () => unlockComponent("bus", index),
+        () => equipUnlockedComponent("bus", index)
+      );
       row.append(progression);
       body.append(row);
     });
@@ -1876,27 +2439,13 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Vendor payload and power figures shown as provided; dry mass, data capacity, and solar charging scale are simplified gameplay values. Tier 1 is included with the starter spacecraft.";
+    note.textContent = "Vendor payload and power figures shown as provided; dry mass, data capacity, and solar charging scale are simplified gameplay values. Tier 1 is included with the starter spacecraft. Unlocked buses stay in your hangar, so any owned tier can be equipped before launch.";
     container.append(note);
-  }
-
-  function buyBusUpgrade() {
-    if (game.phase !== "ready" || upgrades.bus >= BUS_TIERS.length - 1) return;
-    const nextTier = BUS_TIERS[upgrades.bus + 1];
-    if (career.fundsUsd < nextTier.cost) return;
-    career.fundsUsd -= nextTier.cost;
-    upgrades.bus += 1;
-    const stats = componentStats();
-    game.craftFuel = stats.fuelCapacityL;
-    game.battery = stats.batteryCapacity;
-    logEvent(`Upgraded to bus Tier ${upgrades.bus + 1}: ${nextTier.model} (${nextTier.company}).`);
-    setStatus(`Bus upgraded to Tier ${upgrades.bus + 1}. The new platform is installed.`);
-    refreshUI();
   }
 
   function renderAntennaProgression() {
     const container = document.querySelector("#antenna-progression");
-    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.antenna}`;
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.antenna}|${[...unlocked.antenna].join(",")}`;
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.innerHTML = "";
@@ -1918,9 +2467,8 @@
     ANTENNAS.forEach((antenna, index) => {
       const row = document.createElement("tr");
       const isCurrent = index === upgrades.antenna;
-      const isNext = index === upgrades.antenna + 1;
       if (isCurrent) row.className = "bus-tier-current";
-      if (isNext) row.className = "bus-tier-next";
+      else if (unlocked.antenna.has(index)) row.className = "bus-tier-owned";
 
       const tierCell = document.createElement("td");
       tierCell.textContent = `Tier ${index + 1}`;
@@ -1936,23 +2484,14 @@
       const costCell = document.createElement("td");
       costCell.textContent = formatUsd(antenna.cost);
       const progressionCell = document.createElement("td");
-      if (isCurrent) {
-        progressionCell.textContent = "Installed";
-        const badge = document.createElement("span");
-        badge.className = "bus-tier-state";
-        badge.textContent = "Current";
-        progressionCell.append(badge);
-      } else if (isNext) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "bus-upgrade-button";
-        button.textContent = `Upgrade · ${formatUsd(antenna.cost)}`;
-        button.disabled = game.phase !== "ready" || career.fundsUsd < antenna.cost;
-        button.addEventListener("click", buyAntennaUpgrade);
-        progressionCell.append(button);
-      } else {
-        progressionCell.textContent = "Locked";
-      }
+      fillProgressionCell(
+        progressionCell,
+        "antenna",
+        index,
+        antenna,
+        () => unlockComponent("antenna", index),
+        () => equipUnlockedComponent("antenna", index)
+      );
       [tierCell, antennaCell, bandCell, pointingCell, costCell, progressionCell].forEach((cell) => row.append(cell));
       body.append(row);
     });
@@ -1962,27 +2501,13 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Tier 1 Hemispherical is included with the starter spacecraft. Beam behavior follows the supplied descriptions; unspecified gain, beamwidth, power-draw, and rate values are gameplay assumptions. Link budgets are illustrative.";
+    note.textContent = "Tier 1 Hemispherical is included with the starter spacecraft. Unlocked antennas stay in your hangar. Beam behavior follows the supplied descriptions; unspecified gain, beamwidth, power-draw, and rate values are gameplay assumptions. Link budgets are illustrative.";
     container.append(note);
-  }
-
-  function buyAntennaUpgrade() {
-    if (game.phase !== "ready" || upgrades.antenna >= ANTENNAS.length - 1) return;
-    const nextAntenna = ANTENNAS[upgrades.antenna + 1];
-    if (career.fundsUsd < nextAntenna.cost) return;
-    career.fundsUsd -= nextAntenna.cost;
-    upgrades.antenna += 1;
-    const stats = componentStats();
-    game.craftFuel = stats.fuelCapacityL;
-    game.battery = stats.batteryCapacity;
-    logEvent(`Antenna upgraded to Tier ${upgrades.antenna + 1}: ${nextAntenna.type}.`);
-    setStatus(`Antenna upgraded to ${nextAntenna.model}.`);
-    refreshUI();
   }
 
   function renderBatteryProgression() {
     const container = document.querySelector("#battery-progression");
-    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.battery}`;
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.battery}|${[...unlocked.battery].join(",")}`;
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.innerHTML = "";
@@ -2004,9 +2529,8 @@
     BATTERY_TIERS.forEach((battery, index) => {
       const row = document.createElement("tr");
       const isCurrent = index === upgrades.battery;
-      const isNext = index === upgrades.battery + 1;
       if (isCurrent) row.className = "bus-tier-current";
-      if (isNext) row.className = "bus-tier-next";
+      else if (unlocked.battery.has(index)) row.className = "bus-tier-owned";
 
       const tier = document.createElement("td");
       tier.textContent = `${index + 1}. ${battery.tier}`;
@@ -2022,23 +2546,14 @@
       const cost = document.createElement("td");
       cost.textContent = formatUsd(battery.cost);
       const progression = document.createElement("td");
-      if (isCurrent) {
-        progression.textContent = "Installed";
-        const badge = document.createElement("span");
-        badge.className = "bus-tier-state";
-        badge.textContent = "Current";
-        progression.append(badge);
-      } else if (isNext) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "bus-upgrade-button";
-        button.textContent = `Upgrade · ${formatUsd(battery.cost)}`;
-        button.disabled = game.phase !== "ready" || career.fundsUsd < battery.cost;
-        button.addEventListener("click", buyBattery);
-        progression.append(button);
-      } else {
-        progression.textContent = "Locked";
-      }
+      fillProgressionCell(
+        progression,
+        "battery",
+        index,
+        battery,
+        () => unlockComponent("battery", index),
+        () => equipUnlockedComponent("battery", index)
+      );
       [tier, batteryCell, capacity, feel, cost, progression].forEach((cell) => row.append(cell));
       body.append(row);
     });
@@ -2048,27 +2563,13 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Tier 1 is included with the starter spacecraft. Tiers 4–5 use approximate multi-kWh gameplay capacity and mass figures because only class-level values were provided. Battery capacity is tracked in watt-hour-equivalent gameplay units.";
+    note.textContent = "Tier 1 is included with the starter spacecraft. Unlocked battery packs stay in your hangar. Tiers 4–5 use approximate multi-kWh gameplay capacity and mass figures because only class-level values were provided. Battery capacity is tracked in watt-hour-equivalent gameplay units.";
     container.append(note);
-  }
-
-  function buyBattery() {
-    if (game.phase !== "ready" || upgrades.battery >= BATTERY_TIERS.length - 1) return;
-    const nextBattery = BATTERY_TIERS[upgrades.battery + 1];
-    if (career.fundsUsd < nextBattery.cost) return;
-    career.fundsUsd -= nextBattery.cost;
-    upgrades.battery += 1;
-    const stats = componentStats();
-    game.craftFuel = stats.fuelCapacityL;
-    game.battery = stats.batteryCapacity;
-    logEvent(`Battery upgraded to Tier ${upgrades.battery + 1}: ${nextBattery.model}.`);
-    setStatus(`Battery upgraded to ${nextBattery.model}.`);
-    refreshUI();
   }
 
   function renderFuelProgression() {
     const container = document.querySelector("#fuel-progression");
-    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.fuel}`;
+    const signature = `${game.phase}|${Math.floor(career.fundsUsd)}|${upgrades.fuel}|${[...unlocked.fuel].join(",")}`;
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.innerHTML = "";
@@ -2090,9 +2591,8 @@
     FUEL_TANKS.forEach((tank, index) => {
       const row = document.createElement("tr");
       const isCurrent = index === upgrades.fuel;
-      const isNext = index === upgrades.fuel + 1;
       if (isCurrent) row.className = "bus-tier-current";
-      if (isNext) row.className = "bus-tier-next";
+      else if (unlocked.fuel.has(index)) row.className = "bus-tier-owned";
 
       const tier = document.createElement("td");
       tier.textContent = `${index + 1}. ${tank.tier}`;
@@ -2108,23 +2608,14 @@
       const cost = document.createElement("td");
       cost.textContent = formatUsd(tank.cost);
       const progression = document.createElement("td");
-      if (isCurrent) {
-        progression.textContent = "Installed";
-        const badge = document.createElement("span");
-        badge.className = "bus-tier-state";
-        badge.textContent = "Current";
-        progression.append(badge);
-      } else if (isNext) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "bus-upgrade-button";
-        button.textContent = `Upgrade · ${formatUsd(tank.cost)}`;
-        button.disabled = game.phase !== "ready" || career.fundsUsd < tank.cost;
-        button.addEventListener("click", buyFuelTank);
-        progression.append(button);
-      } else {
-        progression.textContent = "Locked";
-      }
+      fillProgressionCell(
+        progression,
+        "fuel",
+        index,
+        tank,
+        () => unlockComponent("fuel", index),
+        () => equipUnlockedComponent("fuel", index)
+      );
       [tier, tankCell, capacity, pressureMass, cost, progression].forEach((cell) => row.append(cell));
       body.append(row);
     });
@@ -2134,22 +2625,8 @@
 
     const note = document.createElement("p");
     note.className = "bus-data-note";
-    note.textContent = "Tier 1 is included. Tank propellant is shown in liters and modeled at 1 kg/L for gameplay; where dry mass is not supplied, the game uses an approximate gameplay mass.";
+    note.textContent = "Tier 1 is included. Unlocked tanks stay in your hangar. Tank propellant is shown in liters and modeled at 1 kg/L for gameplay; where dry mass is not supplied, the game uses an approximate gameplay mass.";
     container.append(note);
-  }
-
-  function buyFuelTank() {
-    if (game.phase !== "ready" || upgrades.fuel >= FUEL_TANKS.length - 1) return;
-    const nextTank = FUEL_TANKS[upgrades.fuel + 1];
-    if (career.fundsUsd < nextTank.cost) return;
-    career.fundsUsd -= nextTank.cost;
-    upgrades.fuel += 1;
-    const stats = componentStats();
-    game.craftFuel = stats.fuelCapacityL;
-    game.battery = stats.batteryCapacity;
-    logEvent(`Propellant tank upgraded to Tier ${upgrades.fuel + 1}: ${nextTank.model}.`);
-    setStatus(`Propellant tank upgraded to ${nextTank.model}.`);
-    refreshUI();
   }
 
   function renderUpgrades() {
@@ -2160,6 +2637,7 @@
     const canBuy = game.phase === "ready";
     grid.innerHTML = "";
     Object.entries(UPGRADE_INFO).forEach(([key, info]) => {
+      if (key === "launcher") return;
       const level = upgrades[key];
       const card = document.createElement("article");
       card.className = "upgrade-card";
@@ -2188,11 +2666,11 @@
         "All satellites · full-period tracks"
       ][upgrades.collision];
     }
-    return launchVehicle().name;
+    return "";
   }
 
   function buyUpgrade(key) {
-    if (game.phase !== "ready") return;
+    if (game.phase !== "ready" || !UPGRADE_INFO[key] || key === "launcher") return;
     const info = UPGRADE_INFO[key];
     const cost = info.costs[upgrades[key]];
     if (cost === undefined || career.fundsUsd < cost) return;
@@ -2243,10 +2721,58 @@
   document.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", () => {
     heldKeys.clear();
+    finishStationDrag();
     document.querySelector("#thrust-btn").classList.remove("is-held");
   });
   separateButton.addEventListener("click", separateVehicle);
   document.querySelector("#reset-flight-btn").addEventListener("click", resetFlight);
+  document.querySelector("#flight-end-reset-btn").addEventListener("click", resetFlight);
+  resetStationsButton.addEventListener("click", resetStationPlacement);
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!isStationPlacementAllowed()) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const station = stationAtCanvasPoint(canvasPointFromEvent(event));
+    if (!station) return;
+    event.preventDefault();
+    stationDrag = { id: station.id, pointerId: event.pointerId };
+    hoveredStationId = station.id;
+    if (canvas.setPointerCapture && event.pointerId !== undefined) {
+      canvas.setPointerCapture(event.pointerId);
+    }
+    canvas.style.cursor = "grabbing";
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (stationDrag) {
+      if (event.pointerId !== stationDrag.pointerId) return;
+      updateStationDrag(event);
+      return;
+    }
+    if (!isStationPlacementAllowed()) {
+      hoveredStationId = null;
+      canvas.style.cursor = "";
+      return;
+    }
+    const station = stationAtCanvasPoint(canvasPointFromEvent(event));
+    hoveredStationId = station ? station.id : null;
+    canvas.style.cursor = station ? "grab" : "";
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    if (!stationDrag || event.pointerId !== stationDrag.pointerId) return;
+    updateStationDrag(event);
+    finishStationDrag(event);
+  });
+  canvas.addEventListener("pointercancel", (event) => {
+    if (stationDrag && event.pointerId === stationDrag.pointerId) finishStationDrag(event);
+  });
+  canvas.addEventListener("lostpointercapture", (event) => {
+    if (stationDrag && event.pointerId === stationDrag.pointerId) finishStationDrag();
+  });
+  canvas.addEventListener("pointerleave", () => {
+    if (stationDrag) return;
+    hoveredStationId = null;
+    canvas.style.cursor = "";
+  });
 
   const timestepUpButton = document.querySelector("#timestep-up");
   const timestepDownButton = document.querySelector("#timestep-down");

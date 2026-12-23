@@ -50,7 +50,11 @@
         <div class="orbit-game-layout">
           <div class="game-main">
             <div class="game-screen panel">
-              <canvas id="orbit-canvas" aria-label="Earth-centered view of a launch vehicle and spacecraft, with TX and RX ground stations"></canvas>
+              <canvas id="orbit-canvas" aria-label="Earth-centered view of a launch vehicle and spacecraft, with draggable TX and RX ground stations"></canvas>
+              <div class="score-chip" id="score-chip" aria-live="polite">
+                <span>Total score</span>
+                <strong id="score-value">0</strong>
+              </div>
               <div class="timestep-control" role="group" aria-label="Simulation timestep">
                 <span class="timestep-label">Timestep</span>
                 <button type="button" class="timestep-btn" id="timestep-down" aria-label="Decrease timestep">▼</button>
@@ -72,6 +76,18 @@
                   <li>Awaiting launch authorization.</li>
                 </ol>
               </section>
+              <section class="flight-end-overlay" id="flight-end-overlay" hidden aria-labelledby="flight-end-heading">
+                <div class="flight-end-card">
+                  <p class="flight-end-eyebrow">Flight complete</p>
+                  <h2 id="flight-end-heading">Run score</h2>
+                  <p class="flight-end-score"><strong id="final-score-value">0</strong><span>points</span></p>
+                  <p class="flight-end-reason" id="final-flight-reason"></p>
+                  <dl class="score-breakdown" id="score-breakdown"></dl>
+                  <h3>High scores</h3>
+                  <ol class="high-score-list" id="high-score-list"></ol>
+                  <button class="button button-thrust" id="flight-end-reset-btn" type="button">Reset flight</button>
+                </div>
+              </section>
             </div>
 
             <div class="game-actions panel">
@@ -79,6 +95,7 @@
                 <button class="button button-thrust" id="thrust-btn" type="button">Hold to launch · Space</button>
                 <button class="button button-secondary" id="separate-btn" type="button" disabled>Separate vehicle</button>
                 <button class="button button-secondary" id="reset-flight-btn" type="button">Reset flight</button>
+                <button class="button button-secondary" id="reset-stations-btn" type="button">Reset stations</button>
               </div>
               <div class="game-controls">
                 <div class="arrow-pad" role="group" aria-label="Directional controls">
@@ -88,9 +105,11 @@
                   <button type="button" class="arrow-key arrow-right" data-game-key="ArrowRight" aria-label="Right">→</button>
                 </div>
                 <div class="control-help" id="control-help">
+                  <strong>Stations:</strong> drag TX or RX around Earth before launch · reset stations above<br>
                   <strong>Launch:</strong> arrows steer · hold <kbd>Space</kbd> to burn<br>
                   <strong>Orbit:</strong> arrows rotate the spacecraft · thrust always fires opposite the antenna · hold <kbd>Space</kbd> to burn<br>
-                  <strong>Separate:</strong> use the button or <kbd>X</kbd> after ignition
+                  <strong>Separate:</strong> use the button or <kbd>X</kbd> after ignition · the starter sounding rocket is suborbital<br>
+                  <strong>Hangar:</strong> unlocked vehicles and parts stay available to reconfigure before launch
                 </div>
               </div>
             </div>
@@ -99,10 +118,11 @@
               <div class="upgrade-heading">
                 <div>
                   <h2 id="upgrade-heading">Hangar upgrades</h2>
-                  <p class="panel-subtext">Compare real bus options, then upgrade spacecraft components between flights.</p>
+                  <p class="panel-subtext">Unlock launch vehicles and spacecraft components, then equip any owned configuration before a flight.</p>
                 </div>
                 <span class="upgrade-lock" id="upgrade-lock">Available before launch</span>
               </div>
+              <div class="bus-progression" id="launcher-progression"></div>
               <div class="bus-progression" id="bus-progression"></div>
               <div class="bus-progression" id="antenna-progression"></div>
               <div class="bus-progression" id="battery-progression"></div>
